@@ -13,6 +13,7 @@ import {
   IconMenu2, IconX, IconHome,
 } from '@tabler/icons-vue'
 import AppBadge from '@/components/ui/AppBadge.vue'
+import AppLogo from '@/components/ui/AppLogo.vue'
 import { useAuthStore } from '@/stores/auth'
 import { useSubscriptionsStore } from '@/stores/subscriptions'
 import { useCoursesStore } from '@/stores/courses'
@@ -31,10 +32,11 @@ const subsInitialized = ref(false)
 const gated = computed(() => subsInitialized.value && !subs.loading && subs.active.length === 0)
 
 // ── Real data ────────────────────────────────────────────────────────────
+type Course = typeof courseStore.courses[number]
 const myCourses = computed(() =>
   subs.active
     .map(s => courseStore.courses.find(c => c.id === s.course_id))
-    .filter(Boolean)
+    .filter((c): c is Course => !!c)
 )
 
 const firstCourseTitle = computed(() => myCourses.value[0]?.title ?? null)
@@ -287,6 +289,10 @@ async function openGroupClass(gc: MyGroupClass) {
 const activeSection = ref('dashboard')
 type NavObj  = { id: string; label: string; icon: unknown }
 type NavItem = NavObj | string | null
+
+function navId(item: NavItem)   { return (item as NavObj).id }
+function navLabel(item: NavItem){ return (item as NavObj).label }
+function navIcon(item: NavItem) { return (item as NavObj).icon }
 const nav: NavItem[] = [
   'Principal',
   { id: 'dashboard',  label: 'Inicio',           icon: IconLayoutDashboard },
@@ -344,7 +350,7 @@ async function loadSessions() {
     .select('id, starts_at, ends_at, meet_link, platform, courses(title)')
     .in('course_id', courseIds)
     .order('starts_at', { ascending: true })
-  sessions.value = (data ?? []) as SessionRow[]
+  sessions.value = (data ?? []) as unknown as SessionRow[]
   sessionsLoading.value = false
 }
 
@@ -429,9 +435,7 @@ const liveClasses = computed(() => myGroupClasses.value.filter(gc => isLive(gc.i
             <IconX v-if="drawerOpen" :size="20" />
             <IconMenu2 v-else :size="20" />
           </button>
-          <div class="font-display text-lg font-semibold text-gray-900 tracking-tight">
-            eres<span class="text-brand-mint">·</span>voz
-          </div>
+          <AppLogo :height="26" />
         </div>
 
         <!-- Avatar dropdown -->
@@ -511,16 +515,16 @@ const liveClasses = computed(() => myGroupClasses.value.filter(gc => isLive(gc.i
             <div v-else-if="item === null" class="h-px bg-gray-100 my-2 mx-2" />
             <button v-else
               class="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm transition-all duration-150 text-left w-full group"
-              :class="activeSection === (item as {id:string}).id
+              :class="activeSection === navId(item)
                 ? 'bg-gradient-to-r from-emerald-50 to-transparent text-gray-900 font-medium'
                 : 'text-gray-500 hover:bg-gray-50 hover:text-gray-800'"
-              @click="() => { activeSection = (item as {id:string}).id; closeDrawer() }">
+              @click="() => { activeSection = navId(item); closeDrawer() }">
               <div class="w-7 h-7 rounded-lg flex items-center justify-center flex-shrink-0 transition-colors"
-                   :class="activeSection === (item as {id:string}).id ? 'bg-emerald-100' : 'group-hover:bg-gray-100'">
-                <component :is="(item as {icon:unknown}).icon" :size="15"
-                           :class="activeSection === (item as {id:string}).id ? 'text-brand-teal' : 'text-gray-300 group-hover:text-gray-500'" />
+                   :class="activeSection === navId(item) ? 'bg-emerald-100' : 'group-hover:bg-gray-100'">
+                <component :is="navIcon(item)" :size="15"
+                           :class="activeSection === navId(item) ? 'text-brand-teal' : 'text-gray-300 group-hover:text-gray-500'" />
               </div>
-              {{ (item as {label:string}).label }}
+              {{ navLabel(item) }}
             </button>
           </template>
 
@@ -562,21 +566,21 @@ const liveClasses = computed(() => myGroupClasses.value.filter(gc => isLive(gc.i
               v-else
               class="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm
                      transition-all duration-150 text-left w-full group"
-              :class="activeSection === (item as {id:string}).id
+              :class="activeSection === navId(item)
                 ? 'bg-gradient-to-r from-emerald-50 to-transparent text-gray-900 font-medium'
                 : 'text-gray-500 hover:bg-gray-50 hover:text-gray-800'"
-              @click="activeSection = (item as {id:string}).id"
+              @click="activeSection = navId(item)"
             >
               <div class="w-7 h-7 rounded-lg flex items-center justify-center flex-shrink-0 transition-colors"
-                   :class="activeSection === (item as {id:string}).id
+                   :class="activeSection === navId(item)
                      ? 'bg-emerald-100'
                      : 'group-hover:bg-gray-100'">
-                <component :is="(item as {icon:unknown}).icon" :size="15"
-                           :class="activeSection === (item as {id:string}).id
+                <component :is="navIcon(item)" :size="15"
+                           :class="activeSection === navId(item)
                              ? 'text-brand-teal'
                              : 'text-gray-300 group-hover:text-gray-500'" />
               </div>
-              {{ (item as {label:string}).label }}
+              {{ navLabel(item) }}
             </button>
           </template>
 

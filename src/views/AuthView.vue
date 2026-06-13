@@ -3,6 +3,7 @@ import { ref, computed, onMounted } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { IconMail, IconLock, IconSparkles, IconUser, IconCamera } from '@tabler/icons-vue'
 import { useAuthStore } from '@/stores/auth'
+import AppLogo from '@/components/ui/AppLogo.vue'
 import { useSubscriptionsStore } from '@/stores/subscriptions'
 import { useCoursesStore } from '@/stores/courses'
 
@@ -96,8 +97,8 @@ async function submit() {
               flex items-center justify-center px-6 py-12">
     <div class="w-full max-w-sm">
       <div class="text-center mb-8">
-        <div class="font-display text-3xl font-semibold text-gray-900 mb-1">
-          eres<span class="text-brand-mint">·</span>voz
+        <div class="flex justify-center mb-1">
+          <AppLogo :height="36" />
         </div>
         <p class="text-sm text-gray-400">
           {{ mode === 'login' ? 'Ingresa a tu cuenta' : 'Crea tu cuenta para continuar' }}

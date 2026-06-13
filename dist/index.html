@@ -2,20 +2,148 @@
 <html lang="es">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="description" content="eres·voz — Cursos vocales con análisis de tono en tiempo real" />
+
+    <!-- ── Primary SEO ──────────────────────────────────────────────────── -->
+    <title>eres·voz — Tu Sensación Vocal</title>
+    <meta name="description" content="La primera plataforma latinoamericana de entrenamiento vocal con análisis de tono en tiempo real. Cursos online con instructoras certificadas." />
+    <meta name="keywords" content="entrenamiento vocal, cursos de canto, análisis vocal, técnica vocal, plataforma vocal, canto online, LATAM" />
+    <meta name="author" content="eres·voz" />
+    <meta name="robots" content="index, follow" />
+    <meta name="theme-color" content="#9AE4D3" />
+    <link rel="canonical" href="https://eresvoz.co" />
+
+    <!-- ── Open Graph ────────────────────────────────────────────────────── -->
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://eresvoz.co" />
+    <meta property="og:site_name" content="eres·voz" />
+    <meta property="og:title" content="eres·voz — Tu Sensación Vocal" />
+    <meta property="og:description" content="La primera plataforma latinoamericana de entrenamiento vocal con análisis de tono en tiempo real. Cursos online con instructoras certificadas." />
+    <meta property="og:image" content="https://eresvoz.co/assets/og-banner.jpg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="eres·voz — plataforma de entrenamiento vocal" />
+    <meta property="og:locale" content="es_CO" />
+
+    <!-- ── Twitter / X ──────────────────────────────────────────────────── -->
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:url" content="https://eresvoz.co" />
+    <meta name="twitter:title" content="eres·voz — Tu Sensación Vocal" />
+    <meta name="twitter:description" content="La primera plataforma latinoamericana de entrenamiento vocal con análisis de tono en tiempo real." />
+    <meta name="twitter:image" content="https://eresvoz.co/assets/og-banner.jpg" />
+
+    <!-- ── Favicon & icons ──────────────────────────────────────────────── -->
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="apple-touch-icon" href="/favicon.svg" />
+    <meta name="application-name" content="eres·voz" />
+    <meta name="apple-mobile-web-app-title" content="eres·voz" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+
+    <!-- ── Fonts ─────────────────────────────────────────────────────────── -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
       href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,300;0,9..144,400;0,9..144,600;1,9..144,300;1,9..144,400;1,9..144,600&family=Inter:wght@300;400;500;600&display=swap"
       rel="stylesheet"
     />
-    <title>eres·voz</title>
-    <script type="module" crossorigin src="/assets/index-CAmhqtZK.js"></script>
-    <link rel="stylesheet" crossorigin href="/assets/index-eS6EEQ25.css">
+
+    <!-- ── Splash screen ─────────────────────────────────────────────────── -->
+    <style>
+      #app-splash {
+        position: fixed;
+        inset: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: #ffffff;
+        z-index: 9999;
+        transition: opacity 0.55s cubic-bezier(0.4, 0, 0.2, 1);
+      }
+      .splash-inner {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 28px;
+      }
+      .splash-logo-wrap {
+        position: relative;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 120px;
+        height: 120px;
+      }
+      .splash-ring {
+        position: absolute;
+        inset: 0;
+        border-radius: 50%;
+        border: 1.5px solid #9AE4D3;
+        animation: s-breathe 2.2s ease-in-out infinite;
+      }
+      .splash-ring-outer {
+        position: absolute;
+        inset: -16px;
+        border-radius: 50%;
+        border: 1px solid #9AE4D3;
+        opacity: 0.3;
+        animation: s-breathe 2.2s ease-in-out infinite 0.55s;
+      }
+      @keyframes s-breathe {
+        0%, 100% { transform: scale(1);    opacity: 0.5; }
+        50%       { transform: scale(1.1); opacity: 1; }
+      }
+      .splash-logo {
+        position: relative;
+        z-index: 1;
+        -webkit-user-select: none;
+           -moz-user-select: none;
+                user-select: none;
+      }
+      .splash-logo img {
+        height: 40px;
+        width: auto;
+        display: block;
+      }
+      .splash-dots {
+        display: flex;
+        gap: 7px;
+        align-items: center;
+      }
+      .splash-dots i {
+        display: block;
+        width: 5px;
+        height: 5px;
+        border-radius: 50%;
+        background: #9AE4D3;
+        font-style: normal;
+        animation: s-dot 1.5s ease-in-out infinite;
+      }
+      .splash-dots i:nth-child(2) { animation-delay: 0.2s; }
+      .splash-dots i:nth-child(3) { animation-delay: 0.4s; }
+      @keyframes s-dot {
+        0%, 70%, 100% { opacity: 0.2; transform: scale(0.75); }
+        35%            { opacity: 1;   transform: scale(1); }
+      }
+    </style>
+    <script type="module" crossorigin src="/assets/index-sJoBJjZs.js"></script>
+    <link rel="stylesheet" crossorigin href="/assets/index-DPG369EM.css">
   </head>
+
   <body>
+    <div id="app-splash">
+      <div class="splash-inner">
+        <div class="splash-logo-wrap">
+          <div class="splash-ring"></div>
+          <div class="splash-ring-outer"></div>
+          <div class="splash-logo"><img src="/assets/logo.svg" alt="eres·voz" /></div>
+        </div>
+        <div class="splash-dots">
+          <i></i><i></i><i></i>
+        </div>
+      </div>
+    </div>
+
     <div id="app"></div>
   </body>
 </html>

@@ -8,6 +8,7 @@ import {
 } from '@tabler/icons-vue'
 import { useAuthStore } from '@/stores/auth'
 import { useSubscriptionsStore } from '@/stores/subscriptions'
+import AppLogo from '@/components/ui/AppLogo.vue'
 
 const auth   = useAuthStore()
 const subs   = useSubscriptionsStore()
@@ -64,8 +65,8 @@ const sectionClass = computed(() => (id: string) =>
     <div class="max-w-6xl mx-auto px-6 h-14 flex items-center justify-between">
 
       <!-- Logo -->
-      <RouterLink to="/" class="font-display text-xl font-semibold tracking-wide text-gray-900 shrink-0">
-        eres<span class="text-brand-mint">·</span>voz
+      <RouterLink to="/" class="shrink-0 flex items-center">
+        <AppLogo :height="30" />
       </RouterLink>
 
       <!-- Desktop nav -->

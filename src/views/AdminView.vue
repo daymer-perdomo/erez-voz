@@ -16,6 +16,7 @@ import { supabase } from '@/lib/supabase'
 import { useAuthStore } from '@/stores/auth'
 import { optimizeImage } from '@/composables/useImageOptimizer'
 import { useSubscriptionsStore } from '@/stores/subscriptions'
+import AppLogo from '@/components/ui/AppLogo.vue'
 
 const auth     = useAuthStore()
 const subsStore = useSubscriptionsStore()
@@ -95,7 +96,7 @@ async function loadUsers() {
   if (!supabase) return
   usersLoading.value = true
   const { data } = await supabase.from('profiles').select('*').order('created_at', { ascending: false })
-  users.value        = (data ?? []) as Profile[]
+  users.value        = (data ?? []) as unknown as Profile[]
   usersLoading.value = false
 }
 
@@ -131,7 +132,7 @@ async function loadSubs() {
     .order('created_at', { ascending: false })
   if (subsFilter.value !== 'all') q = q.eq('status', subsFilter.value)
   const { data } = await q
-  subs.value        = (data ?? []) as SubRow[]
+  subs.value        = (data ?? []) as unknown as SubRow[]
   subsLoading.value = false
 }
 
@@ -159,7 +160,7 @@ async function loadSessions() {
   const { data } = await supabase.from('sessions')
     .select('*, courses(title)')
     .order('starts_at', { ascending: true })
-  sessions.value        = (data ?? []) as SessionRow[]
+  sessions.value        = (data ?? []) as unknown as SessionRow[]
   sessionsLoading.value = false
 }
 
@@ -180,7 +181,7 @@ async function createSession() {
     meet_link:  newSession.value.meet_link || null,
     platform:   newSession.value.platform,
   }).select('*, courses(title)').single()
-  if (data) sessions.value.unshift(data as SessionRow)
+  if (data) sessions.value.unshift(data as unknown as SessionRow)
   showNewSession.value = false
   newSession.value = { course_id: '', starts_at: '', ends_at: '', meet_link: '', platform: 'meet' }
 }
@@ -374,6 +375,7 @@ const instructorsLoading = ref(false)
 const showNewInstructor  = ref(false)
 const savingInstructor   = ref(false)
 const editingInstructor  = ref<Instructor | null>(null)
+void editingInstructor
 
 const newInstructor = ref({
   full_name: '', bio: '', specialty: '',
@@ -403,7 +405,7 @@ async function uploadInstrPhoto(instructorId: string): Promise<string | null> {
 async function loadInstructors() {
   if (!supabase) return
   instructorsLoading.value = true
-  const { data } = await supabase
+  const { data } = await (supabase as any)
     .from('instructors').select('*').order('display_order').order('created_at')
   instructors.value        = (data ?? []) as Instructor[]
   instructorsLoading.value = false
@@ -412,7 +414,7 @@ async function loadInstructors() {
 async function createInstructor() {
   if (!supabase || !newInstructor.value.full_name) return
   savingInstructor.value = true
-  const { data } = await supabase.from('instructors').insert({
+  const { data } = await (supabase as any).from('instructors').insert({
     full_name:     newInstructor.value.full_name,
     bio:           newInstructor.value.bio || null,
     specialty:     newInstructor.value.specialty || null,
@@ -423,7 +425,7 @@ async function createInstructor() {
   if (data) {
     const photo_url = await uploadInstrPhoto(data.id)
     if (photo_url) {
-      await supabase.from('instructors').update({ photo_url }).eq('id', data.id)
+      await (supabase as any).from('instructors').update({ photo_url }).eq('id', data.id)
       data.photo_url = photo_url
     }
     instructors.value.push(data as Instructor)
@@ -437,13 +439,13 @@ async function createInstructor() {
 
 async function toggleInstructor(inst: Instructor) {
   if (!supabase) return
-  await supabase.from('instructors').update({ is_active: !inst.is_active }).eq('id', inst.id)
+  await (supabase as any).from('instructors').update({ is_active: !inst.is_active }).eq('id', inst.id)
   inst.is_active = !inst.is_active
 }
 
 async function deleteInstructor(id: string) {
   if (!supabase || !confirm('¿Eliminar esta instructora?')) return
-  await supabase.from('instructors').delete().eq('id', id)
+  await (supabase as any).from('instructors').delete().eq('id', id)
   instructors.value = instructors.value.filter(i => i.id !== id)
 }
 
@@ -476,9 +478,7 @@ onMounted(() => switchSection('dashboard'))
           <IconX v-if="drawerOpen" :size="20" />
           <IconMenu2 v-else :size="20" />
         </button>
-        <div class="font-display text-lg font-semibold text-gray-900 tracking-tight">
-          eres<span class="text-brand-mint">·</span>voz
-        </div>
+        <AppLogo :height="26" />
         <span class="inline-flex items-center text-[10px] font-bold uppercase tracking-[2px]
                      text-red-500 bg-red-50 border border-red-200 rounded-full px-2.5 py-0.5">
           Admin

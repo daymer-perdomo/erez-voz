@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted } from 'vue'
+import { ref, onMounted } from 'vue'
 import { RouterLink } from 'vue-router'
 import {
   IconWaveSine, IconMusic, IconPlayerPlay, IconArrowRight,
-  IconCircleCheck, IconSparkles, IconChevronLeft, IconChevronRight,
+  IconCircleCheck, IconSparkles,
   IconBrandInstagram, IconBrandYoutube, IconUser,
 } from '@tabler/icons-vue'
 import CourseCard from '@/components/ui/CourseCard.vue'
@@ -22,72 +22,134 @@ const instructors = ref<Instructor[]>([])
 onMounted(async () => {
   store.fetchCourses()
   if (supabase) {
-    const { data } = await supabase
+    const { data } = await (supabase as any)
       .from('instructors')
       .select('id, full_name, bio, specialty, photo_url, instagram_url, youtube_url')
       .eq('is_active', true)
       .order('display_order')
-    instructors.value = (data ?? []) as Instructor[]
+    instructors.value = (data ?? []) as unknown as Instructor[]
   }
 })
-
-// Carrusel
-const slides = [
-  '/assets/img-eres-voz.webp',
-  // Agrega más imágenes aquí cuando estén disponibles
-]
-const activeSlide = ref(0)
-let autoplay: ReturnType<typeof setInterval>
-
-function next() { activeSlide.value = (activeSlide.value + 1) % slides.length }
-function prev() { activeSlide.value = (activeSlide.value - 1 + slides.length) % slides.length }
-
-onMounted(() => {
-  if (slides.length > 1) autoplay = setInterval(next, 4000)
-})
-onUnmounted(() => clearInterval(autoplay))
 </script>
 
 <template>
 
-  <!-- ── HERO CARRUSEL ─────────────────────────────────────────────────── -->
-  <section class="relative overflow-hidden">
+  <!-- ── HERO ──────────────────────────────────────────────────────────── -->
+  <section class="hero-section relative overflow-hidden min-h-screen flex items-center">
 
-    <!-- Slides -->
-    <transition-group name="slide" tag="div" class="relative w-full">
-      <div v-for="(src, i) in slides" :key="src"
-           v-show="i === activeSlide"
-           class="w-full">
-        <img :src="src" :alt="`Slide ${i + 1}`"
-             class="w-full h-auto block" />
+    <!-- Background layer -->
+    <div class="absolute inset-0 bg-[#080c0b]">
+      <!-- Orb 1 — mint -->
+      <div class="hero-orb-1 absolute w-[700px] h-[700px] rounded-full
+                  bg-brand-mint/[0.13] blur-[140px] -top-40 -left-40 pointer-events-none" />
+      <!-- Orb 2 — teal -->
+      <div class="hero-orb-2 absolute w-[600px] h-[600px] rounded-full
+                  bg-brand-teal/[0.18] blur-[120px] bottom-0 right-0 pointer-events-none" />
+      <!-- Orb 3 — accent -->
+      <div class="hero-orb-3 absolute w-[400px] h-[400px] rounded-full
+                  bg-emerald-400/[0.07] blur-[90px] top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2
+                  pointer-events-none" />
+      <!-- Subtle dot grid -->
+      <div class="hero-grid absolute inset-0 pointer-events-none" />
+    </div>
+
+    <!-- Flowing sine waves -->
+    <div class="absolute inset-x-0 bottom-[28%] h-[180px] pointer-events-none overflow-hidden"
+         aria-hidden="true">
+      <svg class="wave-a absolute w-[200%] h-full top-0 left-0"
+           viewBox="0 0 2880 180" preserveAspectRatio="none" fill="none"
+           xmlns="http://www.w3.org/2000/svg">
+        <path d="M0,90 C180,30 360,150 540,90 C720,30 900,150 1080,90
+                 C1260,30 1440,150 1620,90 C1800,30 1980,150 2160,90
+                 C2340,30 2520,150 2700,90 C2880,30 2880,90 2880,90"
+              stroke="#9AE4D3" stroke-width="1" opacity="0.18"/>
+      </svg>
+      <svg class="wave-b absolute w-[200%] h-full top-[18px] left-0"
+           viewBox="0 0 2880 180" preserveAspectRatio="none" fill="none"
+           xmlns="http://www.w3.org/2000/svg">
+        <path d="M0,90 C180,30 360,150 540,90 C720,30 900,150 1080,90
+                 C1260,30 1440,150 1620,90 C1800,30 1980,150 2160,90
+                 C2340,30 2520,150 2700,90 C2880,30 2880,90 2880,90"
+              stroke="#5A7B74" stroke-width="0.7" opacity="0.25"/>
+      </svg>
+    </div>
+
+    <!-- Content -->
+    <div class="relative z-10 max-w-6xl mx-auto px-6 w-full py-36">
+
+      <!-- Eyebrow -->
+      <div class="hero-eyebrow flex items-center gap-3 mb-8">
+        <span class="w-8 h-px bg-brand-mint/60" />
+        <span class="text-[11px] font-medium tracking-[3px] uppercase text-brand-mint/80">
+          {{ c.hero.eyebrow }}
+        </span>
       </div>
-    </transition-group>
 
-    <!-- Controles (solo si hay más de 1 slide) -->
-    <template v-if="slides.length > 1">
-      <button @click="prev"
-              class="absolute left-4 top-1/2 -translate-y-1/2 z-20
-                     w-10 h-10 rounded-full bg-white/80 backdrop-blur-sm border border-gray-200/60
-                     flex items-center justify-center hover:bg-white hover:border-brand-mint/40
-                     transition-all shadow-sm">
-        <IconChevronLeft :size="18" class="text-gray-700" />
-      </button>
-      <button @click="next"
-              class="absolute right-4 top-1/2 -translate-y-1/2 z-20
-                     w-10 h-10 rounded-full bg-white/80 backdrop-blur-sm border border-gray-200/60
-                     flex items-center justify-center hover:bg-white hover:border-brand-mint/40
-                     transition-all shadow-sm">
-        <IconChevronRight :size="18" class="text-gray-700" />
-      </button>
+      <!-- Headline -->
+      <h1 class="font-display font-light leading-[0.92] mb-8 select-none">
+        <span class="hero-line-1 block text-white"
+              style="font-size: clamp(5rem, 13vw, 10rem)">
+          {{ c.hero.titleLine1 }}
+        </span>
+        <span class="hero-line-2 block text-brand-mint"
+              style="font-size: clamp(5rem, 13vw, 10rem)">
+          {{ c.hero.titleLine2 }}
+        </span>
+      </h1>
 
-      <!-- Dots -->
-      <div class="absolute bottom-6 left-1/2 -translate-x-1/2 z-20 flex gap-2">
-        <button v-for="(_, i) in slides" :key="i"
-                @click="activeSlide = i"
-                :class="['w-2 h-2 rounded-full transition-all duration-300',
-                         i === activeSlide ? 'bg-brand-teal w-5' : 'bg-gray-300 hover:bg-brand-mint']" />
+      <!-- Subtitle -->
+      <p class="hero-sub text-white/50 text-[15px] leading-relaxed max-w-md mb-12 font-light">
+        La primera plataforma latinoamericana que conecta tu voz con la tecnología —
+        analiza, entiende y transforma tu sonido.
+      </p>
+
+      <!-- CTAs -->
+      <div class="hero-ctas flex flex-wrap items-center gap-4">
+        <RouterLink to="/cursos">
+          <button class="group flex items-center gap-2.5 bg-brand-mint text-gray-900
+                         px-7 py-3.5 rounded-full font-semibold text-sm
+                         hover:bg-white transition-all duration-200 hover:gap-3.5">
+            {{ c.hero.ctaPrimary }}
+            <IconArrowRight :size="15" class="transition-transform group-hover:translate-x-0.5" />
+          </button>
+        </RouterLink>
+
+        <button class="flex items-center gap-3 text-white/60 hover:text-white/90
+                       text-sm transition-colors duration-200">
+          <span class="w-11 h-11 rounded-full border border-white/15 bg-white/5
+                       flex items-center justify-center backdrop-blur-sm
+                       hover:bg-white/10 hover:border-white/30 transition-all">
+            <IconPlayerPlay :size="15" class="ml-0.5 text-brand-mint" />
+          </span>
+          {{ c.hero.ctaSecondary }}
+        </button>
       </div>
-    </template>
+
+      <!-- Stats row -->
+      <div class="hero-stats flex flex-wrap gap-8 mt-16 pt-10 border-t border-white/[0.07]">
+        <div class="flex flex-col gap-1">
+          <span class="font-display text-3xl font-light text-white">100%</span>
+          <span class="text-[11px] text-white/35 tracking-wide uppercase">Online</span>
+        </div>
+        <div class="w-px bg-white/[0.07] self-stretch" />
+        <div class="flex flex-col gap-1">
+          <span class="font-display text-3xl font-light text-white">Tiempo real</span>
+          <span class="text-[11px] text-white/35 tracking-wide uppercase">Análisis vocal</span>
+        </div>
+        <div class="w-px bg-white/[0.07] self-stretch" />
+        <div class="flex flex-col gap-1">
+          <span class="font-display text-3xl font-light text-white">LATAM</span>
+          <span class="text-[11px] text-white/35 tracking-wide uppercase">Primera plataforma</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Scroll indicator -->
+    <div class="scroll-cue absolute bottom-10 left-1/2 -translate-x-1/2 z-10
+                flex flex-col items-center gap-2">
+      <span class="text-white/25 text-[9px] tracking-[3px] uppercase">scroll</span>
+      <div class="w-px h-10 bg-gradient-to-b from-brand-mint/50 to-transparent" />
+    </div>
   </section>
 
   <!-- ── EN ERES ────────────────────────────────────────────────────────── -->
@@ -326,12 +388,54 @@ onUnmounted(() => clearInterval(autoplay))
 </template>
 
 <style scoped>
-.slide-enter-active,
-.slide-leave-active {
-  transition: opacity 0.7s ease;
+/* ── Orb animations ── */
+@keyframes orb-drift-1 {
+  0%, 100% { transform: translate(0, 0) scale(1); }
+  50%       { transform: translate(40px, 30px) scale(1.08); }
 }
-.slide-enter-from,
-.slide-leave-to {
-  opacity: 0;
+@keyframes orb-drift-2 {
+  0%, 100% { transform: translate(0, 0) scale(1); }
+  50%       { transform: translate(-35px, -25px) scale(1.06); }
 }
+@keyframes orb-drift-3 {
+  0%, 100% { transform: translate(-50%, -50%) scale(1); }
+  50%       { transform: translate(calc(-50% + 20px), calc(-50% + 15px)) scale(1.1); }
+}
+.hero-orb-1 { animation: orb-drift-1 12s ease-in-out infinite; }
+.hero-orb-2 { animation: orb-drift-2 15s ease-in-out infinite; }
+.hero-orb-3 { animation: orb-drift-3 18s ease-in-out infinite; }
+
+/* ── Dot grid ── */
+.hero-grid {
+  background-image: radial-gradient(circle, rgba(154,228,211,0.12) 1px, transparent 1px);
+  background-size: 36px 36px;
+  mask-image: radial-gradient(ellipse 80% 80% at 50% 50%, black 30%, transparent 100%);
+}
+
+/* ── Flowing waves ── */
+@keyframes wave-flow {
+  from { transform: translateX(0); }
+  to   { transform: translateX(-50%); }
+}
+.wave-a { animation: wave-flow 20s linear infinite; }
+.wave-b { animation: wave-flow 32s linear infinite reverse; }
+
+/* ── Text reveal ── */
+@keyframes hero-up {
+  from { opacity: 0; transform: translateY(28px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+.hero-eyebrow { animation: hero-up 0.9s cubic-bezier(0.22,1,0.36,1) both; animation-delay: 0.05s; }
+.hero-line-1  { animation: hero-up 0.9s cubic-bezier(0.22,1,0.36,1) both; animation-delay: 0.18s; }
+.hero-line-2  { animation: hero-up 0.9s cubic-bezier(0.22,1,0.36,1) both; animation-delay: 0.30s; }
+.hero-sub     { animation: hero-up 0.9s cubic-bezier(0.22,1,0.36,1) both; animation-delay: 0.44s; }
+.hero-ctas    { animation: hero-up 0.9s cubic-bezier(0.22,1,0.36,1) both; animation-delay: 0.56s; }
+.hero-stats   { animation: hero-up 0.9s cubic-bezier(0.22,1,0.36,1) both; animation-delay: 0.68s; }
+
+/* ── Scroll cue ── */
+@keyframes scroll-pulse {
+  0%, 100% { opacity: 0.3; transform: translateX(-50%) translateY(0); }
+  50%       { opacity: 0.7; transform: translateX(-50%) translateY(5px); }
+}
+.scroll-cue { animation: scroll-pulse 2.2s ease-in-out infinite; }
 </style>

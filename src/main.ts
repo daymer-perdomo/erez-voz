@@ -25,6 +25,12 @@ async function bootstrap() {
   }
 
   app.mount('#app')
+
+  const splash = document.getElementById('app-splash')
+  if (splash) {
+    splash.style.opacity = '0'
+    setTimeout(() => splash.remove(), 580)
+  }
 }
 
 bootstrap()

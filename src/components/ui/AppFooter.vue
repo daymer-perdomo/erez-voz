@@ -2,6 +2,7 @@
 import { ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import { IconBrandWhatsapp, IconMail, IconArrowRight } from '@tabler/icons-vue'
+import AppLogo from '@/components/ui/AppLogo.vue'
 
 const email = ref('')
 const subscribed = ref(false)
@@ -52,8 +53,8 @@ function subscribe() {
     <div class="max-w-6xl mx-auto px-6 py-12 flex flex-col md:flex-row items-start
                 justify-between gap-10">
       <div class="max-w-xs">
-        <div class="font-display text-2xl font-semibold text-gray-900 mb-3">
-          eres<span class="text-brand-mint">·</span>voz
+        <div class="mb-3">
+          <AppLogo :height="28" />
         </div>
         <p class="text-sm text-gray-400 leading-relaxed mb-5">
           Cursos vocales en vivo con análisis de tono en tiempo real. Tu voz, perfeccionada.

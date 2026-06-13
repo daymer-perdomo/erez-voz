@@ -7,6 +7,7 @@ import {
 } from '@tabler/icons-vue'
 import { supabase } from '@/lib/supabase'
 import { useAuthStore } from '@/stores/auth'
+import AppLogo from '@/components/ui/AppLogo.vue'
 import { useSubscriptionsStore } from '@/stores/subscriptions'
 
 const route  = useRoute()
@@ -141,8 +142,8 @@ function goToAuth() {
               flex items-center justify-center px-6 py-12">
     <div class="w-full max-w-sm">
 
-      <div class="font-display text-3xl font-semibold text-gray-900 mb-8 text-center">
-        eres<span class="text-brand-mint">·</span>voz
+      <div class="flex justify-center mb-8">
+        <AppLogo :height="32" />
       </div>
 
       <!-- Loading -->

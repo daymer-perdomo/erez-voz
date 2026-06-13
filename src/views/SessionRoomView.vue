@@ -86,7 +86,7 @@ async function loadSession() {
     .select('*, courses(title)')
     .eq('id', sessionId)
     .single()
-  sessionInfo.value = sess as SessionInfo
+  sessionInfo.value = sess as unknown as SessionInfo
 
   // Participants: admin sees all enrolled students, student sees only themselves
   if (auth.isAdmin && sess) {

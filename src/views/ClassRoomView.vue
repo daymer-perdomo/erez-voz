@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted } from 'vue'
-import { useRoute, useRouter, RouterLink } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import type { RealtimeChannel } from '@supabase/supabase-js'
 import {
-  IconArrowLeft, IconUsers, IconMicrophone, IconPlayerPlay, IconPlayerPause,
+  IconArrowLeft, IconUsers, IconPlayerPlay, IconPlayerPause,
   IconLoader2, IconWaveSine, IconClock,
 } from '@tabler/icons-vue'
 import { supabase } from '@/lib/supabase'
