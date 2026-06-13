@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { ref } from 'vue'
-import { RouterLink, useRouter } from 'vue-router'
+import { ref, computed, nextTick } from 'vue'
+import { RouterLink, useRouter, useRoute } from 'vue-router'
 import {
   IconBooks, IconUsers, IconLayoutDashboard, IconSparkles,
-  IconShieldCog, IconLogout, IconUser,
+  IconShieldCog, IconLogout, IconUser, IconWaveSine,
+  IconMenu2, IconX, IconHome,
 } from '@tabler/icons-vue'
 import { useAuthStore } from '@/stores/auth'
 import { useSubscriptionsStore } from '@/stores/subscriptions'
@@ -11,39 +12,78 @@ import { useSubscriptionsStore } from '@/stores/subscriptions'
 const auth   = useAuthStore()
 const subs   = useSubscriptionsStore()
 const router = useRouter()
+const route  = useRoute()
 
-const menuOpen = ref(false)
+const menuOpen   = ref(false)
+const mobileOpen = ref(false)
 
-function toggleMenu() { menuOpen.value = !menuOpen.value }
-function closeMenu()  { menuOpen.value = false }
+function toggleMenu()   { menuOpen.value = !menuOpen.value }
+function closeMenu()    { menuOpen.value = false }
+function toggleMobile() { mobileOpen.value = !mobileOpen.value }
+function closeMobile()  { mobileOpen.value = false }
+
+async function goToSection(id: string) {
+  closeMenu()
+  closeMobile()
+  if (route.path !== '/') {
+    await router.push('/')
+    await nextTick()
+  }
+  setTimeout(() => {
+    document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' })
+  }, 80)
+}
 
 async function signOut() {
   closeMenu()
+  closeMobile()
   await auth.signOut()
   subs.clear()
   router.push('/')
 }
+
+// Active helpers
+const isActive = (path: string) => route.path === path
+const isSection = (id: string) => route.path === '/' && route.hash === `#${id}`
+
+const linkClass = computed(() => (path: string) =>
+  isActive(path)
+    ? 'flex items-center gap-1.5 text-sm font-semibold text-brand-mint transition-colors'
+    : 'flex items-center gap-1.5 text-sm font-medium text-gray-600 hover:text-gray-900 transition-colors'
+)
+
+const sectionClass = computed(() => (id: string) =>
+  isSection(id)
+    ? 'flex items-center gap-1.5 text-sm font-semibold text-brand-mint transition-colors'
+    : 'flex items-center gap-1.5 text-sm font-medium text-gray-600 hover:text-gray-900 transition-colors'
+)
 </script>
 
 <template>
   <header class="navbar sticky top-0 z-50">
     <div class="max-w-6xl mx-auto px-6 h-14 flex items-center justify-between">
-      <RouterLink to="/" class="font-display text-xl font-semibold tracking-wide text-gray-900">
+
+      <!-- Logo -->
+      <RouterLink to="/" class="font-display text-xl font-semibold tracking-wide text-gray-900 shrink-0">
         eres<span class="text-brand-mint">·</span>voz
       </RouterLink>
 
-      <nav class="flex items-center gap-6">
-        <RouterLink to="/cursos"
-          class="flex items-center gap-1.5 text-sm font-medium text-gray-800 hover:text-gray-900 transition-colors">
-          <IconBooks :size="15" class="text-brand-mint" /> Cursos
+      <!-- Desktop nav -->
+      <nav class="hidden md:flex items-center gap-6">
+        <RouterLink to="/" :class="linkClass('/')">
+          <IconHome :size="15" class="shrink-0" /> Inicio
         </RouterLink>
-        <a href="#instructoras"
-          class="flex items-center gap-1.5 text-sm font-medium text-gray-800 hover:text-gray-900 transition-colors">
-          <IconUsers :size="15" class="text-brand-mint" /> Instructoras
-        </a>
-        <RouterLink v-if="auth.isAuthenticated" to="/aula"
-          class="flex items-center gap-1.5 text-sm font-medium text-gray-800 hover:text-gray-900 transition-colors">
-          <IconLayoutDashboard :size="15" class="text-brand-mint" /> Mi Aula
+        <RouterLink to="/cursos" :class="linkClass('/cursos')">
+          <IconBooks :size="15" class="shrink-0" /> Cursos
+        </RouterLink>
+        <button @click="goToSection('tecnicas')" :class="sectionClass('tecnicas')">
+          <IconWaveSine :size="15" class="shrink-0" /> Técnicas
+        </button>
+        <button @click="goToSection('instructoras')" :class="sectionClass('instructoras')">
+          <IconUsers :size="15" class="shrink-0" /> Instructoras
+        </button>
+        <RouterLink v-if="auth.isAuthenticated" to="/aula" :class="linkClass('/aula')">
+          <IconLayoutDashboard :size="15" class="shrink-0" /> Mi Aula
         </RouterLink>
         <RouterLink v-if="auth.isAdmin" to="/admin"
           class="flex items-center gap-1.5 text-sm font-medium text-red-500 hover:text-red-600 transition-colors">
@@ -51,7 +91,8 @@ async function signOut() {
         </RouterLink>
       </nav>
 
-      <div class="flex items-center gap-3">
+      <!-- Desktop right: avatar or CTA -->
+      <div class="hidden md:flex items-center gap-3">
         <!-- Avatar con dropdown -->
         <div v-if="auth.isAuthenticated" class="relative">
           <button @click="toggleMenu"
@@ -62,20 +103,16 @@ async function signOut() {
             <span v-else>{{ auth.avatarInitial }}</span>
           </button>
 
-          <!-- Overlay to close on outside click -->
           <div v-if="menuOpen" class="fixed inset-0 z-40" @click="closeMenu" />
 
-          <!-- Dropdown -->
           <Transition name="fade-down">
             <div v-if="menuOpen"
                  class="absolute right-0 top-full mt-2 w-52 bg-white rounded-2xl shadow-lg
                         border border-gray-100 py-1.5 z-50" @click.stop>
-              <!-- User info -->
               <div class="px-4 py-2.5 border-b border-gray-50">
                 <div class="text-sm font-medium text-gray-900 truncate">{{ auth.displayName }}</div>
                 <div class="text-xs text-gray-400 truncate">{{ auth.user?.email }}</div>
               </div>
-              <!-- Links -->
               <RouterLink to="/aula" @click="closeMenu"
                 class="flex items-center gap-2.5 px-4 py-2.5 text-sm text-gray-700
                        hover:bg-gray-50 transition-colors">
@@ -90,7 +127,7 @@ async function signOut() {
           </Transition>
         </div>
 
-        <!-- Botón Comenzar (no autenticado) -->
+        <!-- Botón Comenzar -->
         <RouterLink v-else to="/auth">
           <button class="text-sm font-medium text-gray-800 hover:text-gray-900
                          bg-white/50 hover:bg-white/80 backdrop-blur-sm
@@ -101,7 +138,96 @@ async function signOut() {
           </button>
         </RouterLink>
       </div>
+
+      <!-- Mobile right: avatar + hamburger -->
+      <div class="flex md:hidden items-center gap-2">
+        <div v-if="auth.isAuthenticated"
+             class="w-8 h-8 rounded-full bg-gradient-to-br from-brand-mint to-brand-teal
+                    flex items-center justify-center text-white text-xs font-semibold overflow-hidden">
+          <img v-if="auth.avatarUrl" :src="auth.avatarUrl" class="w-full h-full object-cover" />
+          <span v-else>{{ auth.avatarInitial }}</span>
+        </div>
+        <button @click="toggleMobile"
+                class="w-8 h-8 flex items-center justify-center rounded-lg
+                       text-gray-600 hover:text-gray-900 hover:bg-gray-100 transition-colors">
+          <IconX v-if="mobileOpen" :size="20" />
+          <IconMenu2 v-else :size="20" />
+        </button>
+      </div>
     </div>
+
+    <!-- Mobile drawer -->
+    <Transition name="slide-down">
+      <div v-if="mobileOpen"
+           class="md:hidden bg-white/95 backdrop-blur-md border-t border-gray-100 shadow-lg">
+        <nav class="max-w-6xl mx-auto px-6 py-4 flex flex-col gap-1">
+
+          <!-- User info (si está autenticado) -->
+          <div v-if="auth.isAuthenticated" class="flex items-center gap-3 pb-3 mb-1 border-b border-gray-100">
+            <div class="w-9 h-9 rounded-full bg-gradient-to-br from-brand-mint to-brand-teal
+                        flex items-center justify-center text-white text-xs font-semibold overflow-hidden shrink-0">
+              <img v-if="auth.avatarUrl" :src="auth.avatarUrl" class="w-full h-full object-cover" />
+              <span v-else>{{ auth.avatarInitial }}</span>
+            </div>
+            <div class="min-w-0">
+              <div class="text-sm font-medium text-gray-900 truncate">{{ auth.displayName }}</div>
+              <div class="text-xs text-gray-400 truncate">{{ auth.user?.email }}</div>
+            </div>
+          </div>
+
+          <!-- Links -->
+          <RouterLink to="/" @click="closeMobile"
+            class="flex items-center gap-3 px-3 py-2.5 rounded-xl transition-colors"
+            :class="isActive('/') ? 'bg-brand-mint/10 text-brand-mint font-semibold' : 'text-gray-700 hover:bg-gray-50'">
+            <IconHome :size="18" class="shrink-0" /> Inicio
+          </RouterLink>
+
+          <RouterLink to="/cursos" @click="closeMobile"
+            class="flex items-center gap-3 px-3 py-2.5 rounded-xl transition-colors"
+            :class="isActive('/cursos') ? 'bg-brand-mint/10 text-brand-mint font-semibold' : 'text-gray-700 hover:bg-gray-50'">
+            <IconBooks :size="18" class="shrink-0" /> Cursos
+          </RouterLink>
+
+          <button @click="goToSection('tecnicas')"
+            class="flex items-center gap-3 px-3 py-2.5 rounded-xl transition-colors w-full text-left"
+            :class="isSection('tecnicas') ? 'bg-brand-mint/10 text-brand-mint font-semibold' : 'text-gray-700 hover:bg-gray-50'">
+            <IconWaveSine :size="18" class="shrink-0" /> Técnicas y enfoques
+          </button>
+
+          <button @click="goToSection('instructoras')"
+            class="flex items-center gap-3 px-3 py-2.5 rounded-xl transition-colors w-full text-left"
+            :class="isSection('instructoras') ? 'bg-brand-mint/10 text-brand-mint font-semibold' : 'text-gray-700 hover:bg-gray-50'">
+            <IconUsers :size="18" class="shrink-0" /> Instructoras
+          </button>
+
+          <RouterLink v-if="auth.isAuthenticated" to="/aula" @click="closeMobile"
+            class="flex items-center gap-3 px-3 py-2.5 rounded-xl transition-colors"
+            :class="isActive('/aula') ? 'bg-brand-mint/10 text-brand-mint font-semibold' : 'text-gray-700 hover:bg-gray-50'">
+            <IconLayoutDashboard :size="18" class="shrink-0" /> Mi Aula
+          </RouterLink>
+
+          <RouterLink v-if="auth.isAdmin" to="/admin" @click="closeMobile"
+            class="flex items-center gap-3 px-3 py-2.5 rounded-xl transition-colors text-red-500 hover:bg-red-50">
+            <IconShieldCog :size="18" class="shrink-0" /> Admin
+          </RouterLink>
+
+          <!-- Footer del drawer -->
+          <div class="mt-2 pt-3 border-t border-gray-100">
+            <button v-if="auth.isAuthenticated" @click="signOut"
+                    class="flex items-center gap-3 px-3 py-2.5 rounded-xl w-full text-left
+                           text-red-500 hover:bg-red-50 transition-colors text-sm">
+              <IconLogout :size="18" class="shrink-0" /> Cerrar sesión
+            </button>
+            <RouterLink v-else to="/auth" @click="closeMobile"
+              class="flex items-center justify-center gap-2 w-full px-4 py-2.5 rounded-xl
+                     bg-gradient-to-r from-brand-mint to-brand-teal text-white text-sm font-medium
+                     hover:opacity-90 transition-opacity">
+              <IconSparkles :size="15" /> Comenzar
+            </RouterLink>
+          </div>
+        </nav>
+      </div>
+    </Transition>
   </header>
 </template>
 
@@ -114,5 +240,15 @@ async function signOut() {
 .fade-down-leave-to {
   opacity: 0;
   transform: translateY(-6px);
+}
+
+.slide-down-enter-active,
+.slide-down-leave-active {
+  transition: opacity 0.2s ease, transform 0.2s ease;
+}
+.slide-down-enter-from,
+.slide-down-leave-to {
+  opacity: 0;
+  transform: translateY(-8px);
 }
 </style>

@@ -4,13 +4,32 @@ import { RouterLink } from 'vue-router'
 import {
   IconWaveSine, IconMusic, IconPlayerPlay, IconArrowRight,
   IconCircleCheck, IconSparkles, IconChevronLeft, IconChevronRight,
+  IconBrandInstagram, IconBrandYoutube, IconUser,
 } from '@tabler/icons-vue'
 import CourseCard from '@/components/ui/CourseCard.vue'
 import { useCoursesStore } from '@/stores/courses'
 import { homeContent as c } from '@/content/home'
+import { supabase } from '@/lib/supabase'
 
 const store = useCoursesStore()
-onMounted(() => store.fetchCourses())
+
+type Instructor = {
+  id: string; full_name: string; bio: string | null; specialty: string | null
+  photo_url: string | null; instagram_url: string | null; youtube_url: string | null
+}
+const instructors = ref<Instructor[]>([])
+
+onMounted(async () => {
+  store.fetchCourses()
+  if (supabase) {
+    const { data } = await supabase
+      .from('instructors')
+      .select('id, full_name, bio, specialty, photo_url, instagram_url, youtube_url')
+      .eq('is_active', true)
+      .order('display_order')
+    instructors.value = (data ?? []) as Instructor[]
+  }
+})
 
 // Carrusel
 const slides = [
@@ -153,7 +172,7 @@ onUnmounted(() => clearInterval(autoplay))
   </section>
 
   <!-- ── TÉCNICAS Y ENFOQUES ───────────────────────────────────────────── -->
-  <section class="py-20 px-6 bg-white">
+  <section id="tecnicas" class="py-20 px-6 bg-white">
     <div class="max-w-6xl mx-auto">
       <div class="text-center mb-12">
         <div class="flex items-center gap-2 text-xs font-medium tracking-[2px] uppercase text-brand-mint justify-center mb-3">
@@ -177,6 +196,82 @@ onUnmounted(() => clearInterval(autoplay))
           <span class="text-[10px] text-gray-300 font-mono">{{ String(i + 1).padStart(2, '0') }}</span>
         </div>
       </div>
+    </div>
+  </section>
+
+  <!-- ── INSTRUCTORAS ─────────────────────────────────────────────────── -->
+  <section id="instructoras" class="py-24 px-6 bg-white" v-if="instructors.length > 0">
+    <div class="max-w-6xl mx-auto">
+
+      <!-- Heading -->
+      <div class="text-center mb-16">
+        <div class="flex items-center gap-2 text-xs font-medium tracking-[2px] uppercase
+                    text-brand-mint justify-center mb-3">
+          <IconUser :size="14" />
+          Nuestras instructoras
+        </div>
+        <h2 class="font-display font-light text-[clamp(2rem,4vw,2.8rem)] text-gray-900 leading-snug">
+          Aprende con las <em class="text-brand-teal">mejores</em>
+        </h2>
+        <p class="text-gray-400 text-sm mt-3 max-w-md mx-auto leading-relaxed">
+          Cada instructora trae años de experiencia, técnica y pasión por enseñar.
+        </p>
+      </div>
+
+      <!-- Cards grid -->
+      <div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-8">
+        <div v-for="inst in instructors" :key="inst.id"
+             class="flex flex-col items-center text-center group">
+
+          <!-- Photo ring -->
+          <div class="relative mb-5">
+            <div class="w-36 h-36 rounded-full overflow-hidden bg-gradient-to-br
+                        from-emerald-50 to-teal-100 ring-4 ring-white
+                        shadow-lg group-hover:shadow-xl transition-shadow duration-300">
+              <img v-if="inst.photo_url" :src="inst.photo_url"
+                   class="w-full h-full object-cover" />
+              <div v-else class="w-full h-full flex items-center justify-center">
+                <IconUser :size="48" class="text-brand-teal/40" />
+              </div>
+            </div>
+            <!-- Decorative ring -->
+            <div class="absolute inset-0 rounded-full ring-2 ring-brand-mint/20
+                        group-hover:ring-brand-mint/50 transition-all duration-300 -m-1"></div>
+          </div>
+
+          <!-- Info -->
+          <h3 class="font-display text-xl font-semibold text-gray-900 mb-1">
+            {{ inst.full_name }}
+          </h3>
+          <span v-if="inst.specialty"
+                class="text-xs font-semibold uppercase tracking-[2px] text-brand-mint mb-3">
+            {{ inst.specialty }}
+          </span>
+          <p v-if="inst.bio"
+             class="text-sm text-gray-500 leading-relaxed mb-5 max-w-xs line-clamp-3">
+            {{ inst.bio }}
+          </p>
+
+          <!-- Social links -->
+          <div class="flex items-center gap-3">
+            <a v-if="inst.instagram_url" :href="inst.instagram_url" target="_blank"
+               class="flex items-center gap-1.5 text-xs font-medium text-gray-400
+                      hover:text-pink-500 transition-colors border border-gray-200
+                      hover:border-pink-200 rounded-full px-3 py-1.5">
+              <IconBrandInstagram :size="14" />
+              Instagram
+            </a>
+            <a v-if="inst.youtube_url" :href="inst.youtube_url" target="_blank"
+               class="flex items-center gap-1.5 text-xs font-medium text-gray-400
+                      hover:text-red-500 transition-colors border border-gray-200
+                      hover:border-red-200 rounded-full px-3 py-1.5">
+              <IconBrandYoutube :size="14" />
+              YouTube
+            </a>
+          </div>
+        </div>
+      </div>
+
     </div>
   </section>
 

@@ -7,9 +7,32 @@ import {
   IconClock, IconLink, IconRefresh, IconPhoto,
   IconToggleLeft, IconToggleRight, IconCurrencyDollar,
   IconDoor, IconCopy, IconExternalLink, IconLoader2,
+  IconLogout, IconUser, IconStar,
+  IconBrandInstagram, IconBrandYoutube, IconGripVertical,
+  IconMenu2, IconHome,
 } from '@tabler/icons-vue'
 import { useRouter } from 'vue-router'
 import { supabase } from '@/lib/supabase'
+import { useAuthStore } from '@/stores/auth'
+import { optimizeImage } from '@/composables/useImageOptimizer'
+import { useSubscriptionsStore } from '@/stores/subscriptions'
+
+const auth     = useAuthStore()
+const subsStore = useSubscriptionsStore()
+
+const navMenuOpen  = ref(false)
+const drawerOpen   = ref(false)
+function toggleNavMenu()  { navMenuOpen.value  = !navMenuOpen.value }
+function closeNavMenu()   { navMenuOpen.value  = false }
+function toggleDrawer()   { drawerOpen.value   = !drawerOpen.value }
+function closeDrawer()    { drawerOpen.value   = false }
+
+async function signOut() {
+  closeNavMenu()
+  await auth.signOut()
+  subsStore.clear()
+  router.push('/')
+}
 
 // ── Types ────────────────────────────────────────────────────────────────
 type Profile = {
@@ -43,6 +66,7 @@ const nav = [
   { id: 'sessions',       label: 'Clases',            icon: IconCalendarEvent },
   { id: 'courses',        label: 'Cursos',            icon: IconBooks },
   { id: 'groupclasses',   label: 'Clases Grupales',   icon: IconDoor },
+  { id: 'instructors',    label: 'Instructoras',       icon: IconStar },
 ]
 
 // ── Dashboard stats ──────────────────────────────────────────────────────
@@ -126,7 +150,7 @@ const courses         = ref<Course[]>([])
 
 const newSession = ref({
   course_id: '', starts_at: '', ends_at: '',
-  meet_link: '', platform: 'Google Meet',
+  meet_link: '', platform: 'meet',
 })
 
 async function loadSessions() {
@@ -158,7 +182,7 @@ async function createSession() {
   }).select('*, courses(title)').single()
   if (data) sessions.value.unshift(data as SessionRow)
   showNewSession.value = false
-  newSession.value = { course_id: '', starts_at: '', ends_at: '', meet_link: '', platform: 'Google Meet' }
+  newSession.value = { course_id: '', starts_at: '', ends_at: '', meet_link: '', platform: 'meet' }
 }
 
 async function deleteSession(id: string) {
@@ -197,11 +221,11 @@ function startEditCourse(c: Course) {
   coverPreview.value = c.cover_url
 }
 
-function onCoverChange(e: Event) {
+async function onCoverChange(e: Event) {
   const file = (e.target as HTMLInputElement).files?.[0]
   if (!file) return
-  coverFile.value    = file
   coverPreview.value = URL.createObjectURL(file)
+  coverFile.value    = await optimizeImage(file, { maxWidth: 900, maxHeight: 500, quality: 0.80 })
 }
 
 async function saveCourse() {
@@ -338,6 +362,91 @@ function fmtCOP(n: number) {
 }
 
 // ── Init ─────────────────────────────────────────────────────────────────
+// ── Instructors ──────────────────────────────────────────────────────────
+type Instructor = {
+  id: string; full_name: string; bio: string | null; specialty: string | null
+  photo_url: string | null; instagram_url: string | null; youtube_url: string | null
+  is_active: boolean; display_order: number; created_at: string
+}
+
+const instructors        = ref<Instructor[]>([])
+const instructorsLoading = ref(false)
+const showNewInstructor  = ref(false)
+const savingInstructor   = ref(false)
+const editingInstructor  = ref<Instructor | null>(null)
+
+const newInstructor = ref({
+  full_name: '', bio: '', specialty: '',
+  instagram_url: '', youtube_url: '', display_order: 0,
+})
+
+const instrPhotoFile    = ref<File | null>(null)
+const instrPhotoPreview = ref<string | null>(null)
+
+async function onInstrPhotoChange(e: Event) {
+  const file = (e.target as HTMLInputElement).files?.[0]
+  if (!file) return
+  instrPhotoPreview.value = URL.createObjectURL(file)
+  instrPhotoFile.value    = await optimizeImage(file, { maxWidth: 600, maxHeight: 600, quality: 0.85 })
+}
+
+async function uploadInstrPhoto(instructorId: string): Promise<string | null> {
+  if (!supabase || !instrPhotoFile.value) return null
+  const ext  = instrPhotoFile.value.name.split('.').pop()
+  const path = `${instructorId}/photo.${ext}`
+  await supabase.storage.from('instructor-photos')
+    .upload(path, instrPhotoFile.value, { upsert: true, contentType: instrPhotoFile.value.type })
+  const { data } = supabase.storage.from('instructor-photos').getPublicUrl(path)
+  return data.publicUrl
+}
+
+async function loadInstructors() {
+  if (!supabase) return
+  instructorsLoading.value = true
+  const { data } = await supabase
+    .from('instructors').select('*').order('display_order').order('created_at')
+  instructors.value        = (data ?? []) as Instructor[]
+  instructorsLoading.value = false
+}
+
+async function createInstructor() {
+  if (!supabase || !newInstructor.value.full_name) return
+  savingInstructor.value = true
+  const { data } = await supabase.from('instructors').insert({
+    full_name:     newInstructor.value.full_name,
+    bio:           newInstructor.value.bio || null,
+    specialty:     newInstructor.value.specialty || null,
+    instagram_url: newInstructor.value.instagram_url || null,
+    youtube_url:   newInstructor.value.youtube_url || null,
+    display_order: newInstructor.value.display_order,
+  }).select().single()
+  if (data) {
+    const photo_url = await uploadInstrPhoto(data.id)
+    if (photo_url) {
+      await supabase.from('instructors').update({ photo_url }).eq('id', data.id)
+      data.photo_url = photo_url
+    }
+    instructors.value.push(data as Instructor)
+  }
+  savingInstructor.value  = false
+  showNewInstructor.value = false
+  newInstructor.value     = { full_name: '', bio: '', specialty: '', instagram_url: '', youtube_url: '', display_order: 0 }
+  instrPhotoFile.value    = null
+  instrPhotoPreview.value = null
+}
+
+async function toggleInstructor(inst: Instructor) {
+  if (!supabase) return
+  await supabase.from('instructors').update({ is_active: !inst.is_active }).eq('id', inst.id)
+  inst.is_active = !inst.is_active
+}
+
+async function deleteInstructor(id: string) {
+  if (!supabase || !confirm('¿Eliminar esta instructora?')) return
+  await supabase.from('instructors').delete().eq('id', id)
+  instructors.value = instructors.value.filter(i => i.id !== id)
+}
+
 async function switchSection(id: string) {
   activeSection.value = id
   if (id === 'dashboard')     { await loadStats() }
@@ -346,82 +455,324 @@ async function switchSection(id: string) {
   if (id === 'sessions')      { await Promise.all([loadSessions(), loadCourses()]) }
   if (id === 'courses')       { await loadCoursesAdmin() }
   if (id === 'groupclasses')  { await Promise.all([loadGroupClasses(), loadCourses()]) }
+  if (id === 'instructors')   { await loadInstructors() }
 }
 
 onMounted(() => switchSection('dashboard'))
 </script>
 
 <template>
-  <div class="min-h-screen bg-gray-50">
-    <div class="max-w-7xl mx-auto px-6 py-8">
+  <div class="min-h-screen flex flex-col bg-gray-50">
 
-      <div class="mb-7">
-        <div class="text-xs font-medium tracking-[2px] uppercase text-red-400 mb-1">Panel de administración</div>
-        <h1 class="font-display font-light text-3xl text-gray-900">
-          Admin <em class="text-brand-teal">eres·voz</em>
-        </h1>
+    <!-- ── TOP NAVBAR ──────────────────────────────────────────────────────── -->
+    <header class="sticky top-0 z-40 h-14 bg-white border-b border-gray-100
+                   flex items-center justify-between px-4 flex-shrink-0">
+
+      <!-- Left: hamburger (mobile) + logo + badge -->
+      <div class="flex items-center gap-2">
+        <button @click="toggleDrawer"
+                class="md:hidden w-8 h-8 flex items-center justify-center rounded-lg
+                       text-gray-500 hover:bg-gray-100 transition-colors">
+          <IconX v-if="drawerOpen" :size="20" />
+          <IconMenu2 v-else :size="20" />
+        </button>
+        <div class="font-display text-lg font-semibold text-gray-900 tracking-tight">
+          eres<span class="text-brand-mint">·</span>voz
+        </div>
+        <span class="inline-flex items-center text-[10px] font-bold uppercase tracking-[2px]
+                     text-red-500 bg-red-50 border border-red-200 rounded-full px-2.5 py-0.5">
+          Admin
+        </span>
       </div>
 
-      <div class="flex gap-5 items-start">
+      <!-- Avatar dropdown -->
+      <div class="relative">
+        <button @click="toggleNavMenu"
+                class="flex items-center gap-2.5 hover:opacity-90 transition-opacity">
+          <div class="w-8 h-8 rounded-full bg-gradient-to-br from-brand-mint to-brand-teal
+                      flex items-center justify-center text-white text-xs font-bold
+                      ring-2 ring-white hover:ring-brand-mint/40 transition-all overflow-hidden">
+            <img v-if="auth.avatarUrl" :src="auth.avatarUrl" class="w-full h-full object-cover" />
+            <span v-else>{{ auth.avatarInitial }}</span>
+          </div>
+          <span class="hidden sm:block text-sm font-medium text-gray-800">{{ auth.displayName }}</span>
+        </button>
 
-        <!-- Sidebar -->
-        <aside class="w-52 flex-shrink-0 hidden md:flex flex-col gap-1">
-          <button v-for="item in nav" :key="item.id"
-                  class="flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-sm
-                         transition-all duration-150 text-left w-full"
-                  :class="activeSection === item.id
-                    ? 'bg-emerald-50 border border-brand-mint/30 text-gray-900 font-medium'
-                    : 'text-gray-500 hover:bg-white hover:text-gray-800'"
-                  @click="switchSection(item.id)">
-            <component :is="item.icon" :size="17"
-                       :class="activeSection === item.id ? 'text-brand-mint' : 'text-gray-300'" />
-            {{ item.label }}
-          </button>
-        </aside>
+        <div v-if="navMenuOpen" class="fixed inset-0 z-40" @click="closeNavMenu" />
+        <Transition name="fade-down">
+          <div v-if="navMenuOpen"
+               class="absolute right-0 top-full mt-2 w-52 bg-white rounded-2xl shadow-lg
+                      border border-gray-100 py-1.5 z-50">
+            <div class="px-4 py-2.5 border-b border-gray-50">
+              <div class="text-sm font-medium text-gray-900 truncate">{{ auth.displayName }}</div>
+              <div class="text-xs text-gray-400 truncate">{{ auth.user?.email }}</div>
+            </div>
+            <button @click="() => { closeNavMenu(); router.push('/') }"
+                    class="w-full flex items-center gap-2.5 px-4 py-2.5 text-sm text-gray-700
+                           hover:bg-gray-50 transition-colors">
+              <IconHome :size="15" class="text-gray-400" /> Ir al inicio
+            </button>
+            <button @click="() => { closeNavMenu(); router.push('/aula') }"
+                    class="w-full flex items-center gap-2.5 px-4 py-2.5 text-sm text-gray-700
+                           hover:bg-gray-50 transition-colors">
+              <IconUser :size="15" class="text-gray-400" /> Ir al aula
+            </button>
+            <button @click="signOut"
+                    class="w-full flex items-center gap-2.5 px-4 py-2.5 text-sm text-red-500
+                           hover:bg-red-50 transition-colors">
+              <IconLogout :size="15" /> Cerrar sesión
+            </button>
+          </div>
+        </Transition>
+      </div>
+    </header>
 
-        <main class="flex-1 flex flex-col gap-4 min-w-0">
+    <!-- Mobile drawer overlay -->
+    <Transition name="fade">
+      <div v-if="drawerOpen" class="md:hidden fixed inset-0 z-30 bg-black/20" @click="closeDrawer" />
+    </Transition>
+
+    <!-- Mobile drawer -->
+    <Transition name="slide-left">
+      <div v-if="drawerOpen"
+           class="md:hidden fixed left-0 top-14 bottom-0 z-40 w-64 bg-white border-r border-gray-100
+                  overflow-y-auto py-4 px-2 shadow-xl">
+        <!-- User info -->
+        <div class="flex items-center gap-3 px-3 pb-3 mb-1 border-b border-gray-100">
+          <div class="w-9 h-9 rounded-full bg-gradient-to-br from-brand-mint to-brand-teal
+                      flex items-center justify-center text-white text-xs font-bold overflow-hidden shrink-0">
+            <img v-if="auth.avatarUrl" :src="auth.avatarUrl" class="w-full h-full object-cover" />
+            <span v-else>{{ auth.avatarInitial }}</span>
+          </div>
+          <div class="min-w-0">
+            <div class="text-sm font-medium text-gray-900 truncate">{{ auth.displayName }}</div>
+            <div class="text-xs text-gray-400 truncate">{{ auth.user?.email }}</div>
+          </div>
+        </div>
+
+        <!-- Dashboard -->
+        <div class="text-[10px] font-bold uppercase tracking-[2px] text-gray-300 px-3 pt-3 pb-1.5">
+          Visión general
+        </div>
+        <button class="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm transition-all duration-150 text-left w-full group"
+                :class="activeSection === 'dashboard' ? 'bg-gradient-to-r from-emerald-50 to-transparent text-gray-900 font-medium' : 'text-gray-500 hover:bg-gray-50 hover:text-gray-800'"
+                @click="() => { switchSection('dashboard'); closeDrawer() }">
+          <div class="w-7 h-7 rounded-lg flex items-center justify-center flex-shrink-0"
+               :class="activeSection === 'dashboard' ? 'bg-emerald-100' : 'group-hover:bg-gray-100'">
+            <IconLayoutDashboard :size="15" :class="activeSection === 'dashboard' ? 'text-brand-teal' : 'text-gray-300 group-hover:text-gray-500'" />
+          </div>
+          Dashboard
+        </button>
+
+        <!-- Gestión -->
+        <div class="text-[10px] font-bold uppercase tracking-[2px] text-gray-300 px-3 pt-4 pb-1.5">Gestión</div>
+        <button v-for="item in nav.filter(n => ['users','subscriptions','sessions'].includes(n.id))" :key="item.id"
+                class="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm transition-all duration-150 text-left w-full group"
+                :class="activeSection === item.id ? 'bg-gradient-to-r from-emerald-50 to-transparent text-gray-900 font-medium' : 'text-gray-500 hover:bg-gray-50 hover:text-gray-800'"
+                @click="() => { switchSection(item.id); closeDrawer() }">
+          <div class="w-7 h-7 rounded-lg flex items-center justify-center flex-shrink-0"
+               :class="activeSection === item.id ? 'bg-emerald-100' : 'group-hover:bg-gray-100'">
+            <component :is="item.icon" :size="15" :class="activeSection === item.id ? 'text-brand-teal' : 'text-gray-300 group-hover:text-gray-500'" />
+          </div>
+          {{ item.label }}
+        </button>
+
+        <!-- Contenido -->
+        <div class="text-[10px] font-bold uppercase tracking-[2px] text-gray-300 px-3 pt-4 pb-1.5">Contenido</div>
+        <button v-for="item in nav.filter(n => ['courses','groupclasses','instructors'].includes(n.id))" :key="item.id"
+                class="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm transition-all duration-150 text-left w-full group"
+                :class="activeSection === item.id ? 'bg-gradient-to-r from-emerald-50 to-transparent text-gray-900 font-medium' : 'text-gray-500 hover:bg-gray-50 hover:text-gray-800'"
+                @click="() => { switchSection(item.id); closeDrawer() }">
+          <div class="w-7 h-7 rounded-lg flex items-center justify-center flex-shrink-0"
+               :class="activeSection === item.id ? 'bg-emerald-100' : 'group-hover:bg-gray-100'">
+            <component :is="item.icon" :size="15" :class="activeSection === item.id ? 'text-brand-teal' : 'text-gray-300 group-hover:text-gray-500'" />
+          </div>
+          {{ item.label }}
+        </button>
+
+        <!-- Ir al inicio / cerrar sesión -->
+        <div class="h-px bg-gray-100 my-2 mx-2 mt-4" />
+        <button @click="() => { closeDrawer(); router.push('/') }"
+                class="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm text-gray-500
+                       hover:bg-gray-50 hover:text-gray-800 transition-colors w-full text-left">
+          <div class="w-7 h-7 rounded-lg flex items-center justify-center bg-gray-50">
+            <IconHome :size="15" class="text-gray-400" />
+          </div>
+          Ir al inicio
+        </button>
+        <button @click="signOut"
+                class="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm text-red-500
+                       hover:bg-red-50 transition-colors w-full text-left mt-1">
+          <div class="w-7 h-7 rounded-lg flex items-center justify-center bg-red-50">
+            <IconLogout :size="15" class="text-red-400" />
+          </div>
+          Cerrar sesión
+        </button>
+      </div>
+    </Transition>
+
+    <div class="flex flex-1">
+
+      <!-- ── SIDEBAR ──────────────────────────────────────────────────────── -->
+      <aside class="w-56 flex-shrink-0 hidden md:flex flex-col bg-white border-r border-gray-100
+                    sticky top-14 h-[calc(100vh-56px)] overflow-y-auto py-4 px-2">
+
+        <!-- Branding block -->
+        <div class="px-3 pb-3 mb-1 border-b border-gray-100">
+          <div class="text-[10px] font-bold uppercase tracking-[2px] text-gray-400">Panel de administración</div>
+        </div>
+
+        <div class="text-[10px] font-bold uppercase tracking-[2px] text-gray-300 px-3 pt-3 pb-1.5">
+          Visión general
+        </div>
+        <button class="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm transition-all duration-150 text-left w-full group"
+                :class="activeSection === 'dashboard'
+                  ? 'bg-gradient-to-r from-emerald-50 to-transparent text-gray-900 font-medium'
+                  : 'text-gray-500 hover:bg-gray-50 hover:text-gray-800'"
+                @click="switchSection('dashboard')">
+          <div class="w-7 h-7 rounded-lg flex items-center justify-center flex-shrink-0 transition-colors"
+               :class="activeSection === 'dashboard' ? 'bg-emerald-100' : 'group-hover:bg-gray-100'">
+            <IconLayoutDashboard :size="15"
+              :class="activeSection === 'dashboard' ? 'text-brand-teal' : 'text-gray-300 group-hover:text-gray-500'" />
+          </div>
+          Dashboard
+        </button>
+
+        <div class="text-[10px] font-bold uppercase tracking-[2px] text-gray-300 px-3 pt-4 pb-1.5">
+          Gestión
+        </div>
+        <button v-for="item in nav.filter(n => ['users','subscriptions','sessions'].includes(n.id))"
+                :key="item.id"
+                class="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm transition-all duration-150 text-left w-full group"
+                :class="activeSection === item.id
+                  ? 'bg-gradient-to-r from-emerald-50 to-transparent text-gray-900 font-medium'
+                  : 'text-gray-500 hover:bg-gray-50 hover:text-gray-800'"
+                @click="switchSection(item.id)">
+          <div class="w-7 h-7 rounded-lg flex items-center justify-center flex-shrink-0 transition-colors"
+               :class="activeSection === item.id ? 'bg-emerald-100' : 'group-hover:bg-gray-100'">
+            <component :is="item.icon" :size="15"
+                       :class="activeSection === item.id ? 'text-brand-teal' : 'text-gray-300 group-hover:text-gray-500'" />
+          </div>
+          {{ item.label }}
+        </button>
+
+        <div class="text-[10px] font-bold uppercase tracking-[2px] text-gray-300 px-3 pt-4 pb-1.5">
+          Contenido
+        </div>
+        <button v-for="item in nav.filter(n => ['courses','groupclasses','instructors'].includes(n.id))"
+                :key="item.id"
+                class="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm transition-all duration-150 text-left w-full group"
+                :class="activeSection === item.id
+                  ? 'bg-gradient-to-r from-emerald-50 to-transparent text-gray-900 font-medium'
+                  : 'text-gray-500 hover:bg-gray-50 hover:text-gray-800'"
+                @click="switchSection(item.id)">
+          <div class="w-7 h-7 rounded-lg flex items-center justify-center flex-shrink-0 transition-colors"
+               :class="activeSection === item.id ? 'bg-emerald-100' : 'group-hover:bg-gray-100'">
+            <component :is="item.icon" :size="15"
+                       :class="activeSection === item.id ? 'text-brand-teal' : 'text-gray-300 group-hover:text-gray-500'" />
+          </div>
+          {{ item.label }}
+        </button>
+
+      </aside>
+
+      <main class="flex-1 flex flex-col gap-4 min-w-0 px-6 py-6">
 
           <!-- ── DASHBOARD ─────────────────────────────────────────────── -->
           <template v-if="activeSection === 'dashboard'">
+
+            <!-- Section heading -->
+            <div>
+              <h2 class="font-display text-xl font-light text-gray-900">
+                Panel de <strong class="font-semibold">control</strong>
+              </h2>
+              <p class="text-xs text-gray-400 mt-0.5">Resumen general de la plataforma.</p>
+            </div>
+
+            <!-- Stat cards -->
             <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
-              <div class="card p-5">
-                <div class="text-xs text-gray-400 mb-1">Usuarios totales</div>
-                <div class="font-display text-3xl font-light text-gray-900">{{ stats.users }}</div>
+              <div class="card p-4 flex items-start gap-3 hover:shadow-sm transition-shadow">
+                <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-50 to-indigo-100
+                            flex items-center justify-center flex-shrink-0">
+                  <IconUsers :size="19" class="text-indigo-500" />
+                </div>
+                <div>
+                  <div class="font-display text-2xl font-semibold text-gray-900 leading-none">{{ stats.users }}</div>
+                  <div class="text-xs text-gray-400 mt-1.5">Usuarios</div>
+                </div>
               </div>
-              <div class="card p-5">
-                <div class="text-xs text-gray-400 mb-1">Suscripciones activas</div>
-                <div class="font-display text-3xl font-light text-brand-teal">{{ stats.activeSubs }}</div>
+              <div class="card p-4 flex items-start gap-3 hover:shadow-sm transition-shadow">
+                <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-50 to-teal-100
+                            flex items-center justify-center flex-shrink-0">
+                  <IconCreditCard :size="19" class="text-brand-teal" />
+                </div>
+                <div>
+                  <div class="font-display text-2xl font-semibold text-brand-teal leading-none">{{ stats.activeSubs }}</div>
+                  <div class="text-xs text-gray-400 mt-1.5">Suscripciones</div>
+                </div>
               </div>
-              <div class="card p-5">
-                <div class="text-xs text-gray-400 mb-1">Clases próximas</div>
-                <div class="font-display text-3xl font-light text-gray-900">{{ stats.upcomingSessions }}</div>
+              <div class="card p-4 flex items-start gap-3 hover:shadow-sm transition-shadow">
+                <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-amber-50 to-orange-100
+                            flex items-center justify-center flex-shrink-0">
+                  <IconCalendarEvent :size="19" class="text-amber-500" />
+                </div>
+                <div>
+                  <div class="font-display text-2xl font-semibold text-gray-900 leading-none">{{ stats.upcomingSessions }}</div>
+                  <div class="text-xs text-gray-400 mt-1.5">Clases próximas</div>
+                </div>
               </div>
-              <div class="card p-5">
-                <div class="text-xs text-gray-400 mb-1">Ingresos activos</div>
-                <div class="font-display text-xl font-light text-gray-900">{{ fmtCOP(stats.revenue) }}</div>
+              <div class="card p-4 flex items-start gap-3 hover:shadow-sm transition-shadow">
+                <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-violet-50 to-purple-100
+                            flex items-center justify-center flex-shrink-0">
+                  <IconCurrencyDollar :size="19" class="text-violet-500" />
+                </div>
+                <div>
+                  <div class="font-display text-lg font-semibold text-gray-900 leading-none mt-0.5">{{ fmtCOP(stats.revenue) }}</div>
+                  <div class="text-xs text-gray-400 mt-1.5">Ingresos activos</div>
+                </div>
               </div>
             </div>
 
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div class="card p-5 cursor-pointer hover:border-brand-mint/40 transition-colors"
+            <!-- Quick-action cards -->
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div class="card p-5 cursor-pointer hover:border-brand-mint/40 hover:shadow-sm transition-all group"
                    @click="switchSection('users')">
-                <div class="flex items-center gap-2 text-sm font-semibold text-gray-900 mb-1">
-                  <IconUsers :size="16" class="text-brand-mint" /> Usuarios
+                <div class="w-9 h-9 rounded-xl bg-blue-50 flex items-center justify-center mb-3
+                            group-hover:bg-blue-100 transition-colors">
+                  <IconUsers :size="17" class="text-indigo-500" />
                 </div>
-                <p class="text-xs text-gray-400">Gestiona roles, edita y elimina cuentas.</p>
+                <div class="text-sm font-semibold text-gray-900 mb-0.5">Usuarios</div>
+                <p class="text-xs text-gray-400 leading-relaxed">Gestiona roles, edita y elimina cuentas.</p>
               </div>
-              <div class="card p-5 cursor-pointer hover:border-brand-mint/40 transition-colors"
+              <div class="card p-5 cursor-pointer hover:border-brand-mint/40 hover:shadow-sm transition-all group"
                    @click="switchSection('sessions')">
-                <div class="flex items-center gap-2 text-sm font-semibold text-gray-900 mb-1">
-                  <IconCalendarEvent :size="16" class="text-brand-mint" /> Clases
+                <div class="w-9 h-9 rounded-xl bg-amber-50 flex items-center justify-center mb-3
+                            group-hover:bg-amber-100 transition-colors">
+                  <IconCalendarEvent :size="17" class="text-amber-500" />
                 </div>
-                <p class="text-xs text-gray-400">Crea clases en vivo con link de Google Meet.</p>
+                <div class="text-sm font-semibold text-gray-900 mb-0.5">Clases programadas</div>
+                <p class="text-xs text-gray-400 leading-relaxed">Crea clases en vivo con Google Meet.</p>
+              </div>
+              <div class="card p-5 cursor-pointer hover:border-brand-mint/40 hover:shadow-sm transition-all group"
+                   @click="switchSection('groupclasses')">
+                <div class="w-9 h-9 rounded-xl bg-emerald-50 flex items-center justify-center mb-3
+                            group-hover:bg-emerald-100 transition-colors">
+                  <IconDoor :size="17" class="text-brand-teal" />
+                </div>
+                <div class="text-sm font-semibold text-gray-900 mb-0.5">Clases grupales</div>
+                <p class="text-xs text-gray-400 leading-relaxed">Salas en vivo con presencia en tiempo real.</p>
               </div>
             </div>
           </template>
 
           <!-- ── USUARIOS ──────────────────────────────────────────────── -->
           <template v-if="activeSection === 'users'">
+            <div>
+              <h2 class="font-display text-xl font-light text-gray-900">
+                <strong class="font-semibold">Usuarios</strong> registrados
+              </h2>
+              <p class="text-xs text-gray-400 mt-0.5">Gestiona roles, permisos y cuentas de estudiantes.</p>
+            </div>
             <div class="card overflow-hidden">
               <div class="flex items-center justify-between px-6 py-4 border-b border-gray-50">
                 <div class="flex items-center gap-2 text-sm font-semibold text-gray-900">
@@ -491,6 +842,12 @@ onMounted(() => switchSection('dashboard'))
 
           <!-- ── SUSCRIPCIONES ─────────────────────────────────────────── -->
           <template v-if="activeSection === 'subscriptions'">
+            <div>
+              <h2 class="font-display text-xl font-light text-gray-900">
+                <strong class="font-semibold">Suscripciones</strong> activas
+              </h2>
+              <p class="text-xs text-gray-400 mt-0.5">Historial de pagos e inscripciones por curso.</p>
+            </div>
             <div class="card overflow-hidden">
               <div class="flex items-center justify-between px-6 py-4 border-b border-gray-50">
                 <div class="flex items-center gap-2 text-sm font-semibold text-gray-900">
@@ -535,6 +892,12 @@ onMounted(() => switchSection('dashboard'))
 
           <!-- ── CLASES ─────────────────────────────────────────────────── -->
           <template v-if="activeSection === 'sessions'">
+            <div>
+              <h2 class="font-display text-xl font-light text-gray-900">
+                <strong class="font-semibold">Clases</strong> programadas
+              </h2>
+              <p class="text-xs text-gray-400 mt-0.5">Crea y gestiona clases en vivo con Google Meet.</p>
+            </div>
             <div class="flex items-center justify-between">
               <div class="text-sm font-semibold text-gray-900 flex items-center gap-2">
                 <IconCalendarEvent :size="17" class="text-brand-mint" /> Clases programadas
@@ -561,9 +924,9 @@ onMounted(() => switchSection('dashboard'))
                   <span class="text-xs font-medium text-gray-600">Plataforma</span>
                   <select v-model="newSession.platform"
                           class="border border-gray-200 rounded-xl px-3 py-2.5 text-sm outline-none focus:border-brand-mint">
-                    <option>Google Meet</option>
-                    <option>Zoom</option>
-                    <option>Microsoft Teams</option>
+                    <option value="meet">Google Meet</option>
+                    <option value="zoom">Zoom</option>
+                    <option value="teams">Microsoft Teams</option>
                   </select>
                 </label>
 
@@ -621,6 +984,11 @@ onMounted(() => switchSection('dashboard'))
                       <span class="text-gray-300">{{ s.platform }}</span>
                     </div>
                   </div>
+                  <button @click="router.push(`/aula/sesion/${s.id}`)"
+                          class="text-xs font-medium text-white bg-gradient-to-r from-brand-mint to-brand-teal
+                                 px-3 py-1.5 rounded-xl hover:opacity-90 transition-opacity flex items-center gap-1 flex-shrink-0">
+                    <IconUsers :size="13" /> Sala
+                  </button>
                   <a v-if="s.meet_link" :href="s.meet_link" target="_blank"
                      class="text-xs text-brand-teal hover:underline flex items-center gap-1 flex-shrink-0">
                     <IconLink :size="12" /> Abrir link
@@ -636,6 +1004,12 @@ onMounted(() => switchSection('dashboard'))
 
           <!-- ── CURSOS ─────────────────────────────────────────────────── -->
           <template v-if="activeSection === 'courses'">
+            <div>
+              <h2 class="font-display text-xl font-light text-gray-900">
+                <strong class="font-semibold">Cursos</strong> disponibles
+              </h2>
+              <p class="text-xs text-gray-400 mt-0.5">Activa, edita y gestiona el catálogo de cursos.</p>
+            </div>
             <div class="card overflow-hidden">
               <div class="flex items-center justify-between px-6 py-4 border-b border-gray-50">
                 <div class="flex items-center gap-2 text-sm font-semibold text-gray-900">
@@ -805,6 +1179,12 @@ onMounted(() => switchSection('dashboard'))
 
           <!-- ── CLASES GRUPALES ───────────────────────────────────────── -->
           <template v-if="activeSection === 'groupclasses'">
+            <div>
+              <h2 class="font-display text-xl font-light text-gray-900">
+                <strong class="font-semibold">Clases grupales</strong>
+              </h2>
+              <p class="text-xs text-gray-400 mt-0.5">Salas en vivo con presencia en tiempo real para estudiantes.</p>
+            </div>
             <div class="flex items-center justify-between">
               <div class="text-sm font-semibold text-gray-900 flex items-center gap-2">
                 <IconDoor :size="17" class="text-brand-mint" /> Clases grupales
@@ -951,8 +1331,207 @@ onMounted(() => switchSection('dashboard'))
             </div>
           </template>
 
+          <!-- ── INSTRUCTORAS ──────────────────────────────────────────── -->
+          <template v-if="activeSection === 'instructors'">
+            <div>
+              <h2 class="font-display text-xl font-light text-gray-900">
+                <strong class="font-semibold">Instructoras</strong>
+              </h2>
+              <p class="text-xs text-gray-400 mt-0.5">Perfiles visibles en la página principal.</p>
+            </div>
+
+            <!-- Crear nueva -->
+            <div class="card overflow-hidden">
+              <div class="flex items-center justify-between px-6 py-4 border-b border-gray-50">
+                <div class="flex items-center gap-2 text-sm font-semibold text-gray-900">
+                  <IconStar :size="16" class="text-brand-mint" />
+                  Instructoras ({{ instructors.length }})
+                </div>
+                <button @click="showNewInstructor = !showNewInstructor"
+                        class="btn-primary text-xs py-1.5 px-3">
+                  <IconPlus :size="14" /> Nueva
+                </button>
+              </div>
+
+              <!-- Formulario crear -->
+              <div v-if="showNewInstructor" class="px-6 py-5 border-b border-gray-50 bg-gray-50/40">
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+
+                  <!-- Foto -->
+                  <div class="md:col-span-2">
+                    <label class="block text-xs font-medium text-gray-600 mb-2">Foto</label>
+                    <label class="cursor-pointer">
+                      <div class="flex items-center gap-4">
+                        <div class="w-20 h-20 rounded-full overflow-hidden bg-gradient-to-br
+                                    from-emerald-50 to-teal-100 flex items-center justify-center
+                                    border-2 border-dashed border-gray-200 hover:border-brand-mint/50 transition-colors flex-shrink-0">
+                          <img v-if="instrPhotoPreview" :src="instrPhotoPreview"
+                               class="w-full h-full object-cover" />
+                          <IconPhoto v-else :size="22" class="text-gray-300" />
+                        </div>
+                        <div class="text-xs text-gray-400">
+                          <span class="text-brand-teal font-medium">Haz clic para subir foto</span><br>
+                          JPG, PNG, WebP · circular · máx. 5 MB
+                        </div>
+                      </div>
+                      <input type="file" accept="image/jpeg,image/png,image/webp"
+                             class="hidden" @change="onInstrPhotoChange" />
+                    </label>
+                  </div>
+
+                  <label class="flex flex-col gap-1.5">
+                    <span class="text-xs font-medium text-gray-600">Nombre completo *</span>
+                    <input v-model="newInstructor.full_name" type="text" placeholder="Ej: Ana García"
+                           class="border border-gray-200 rounded-xl px-3 py-2.5 text-sm outline-none focus:border-brand-mint" />
+                  </label>
+
+                  <label class="flex flex-col gap-1.5">
+                    <span class="text-xs font-medium text-gray-600">Especialidad</span>
+                    <input v-model="newInstructor.specialty" type="text" placeholder="Ej: Técnica vocal, Jazz"
+                           class="border border-gray-200 rounded-xl px-3 py-2.5 text-sm outline-none focus:border-brand-mint" />
+                  </label>
+
+                  <label class="flex flex-col gap-1.5 md:col-span-2">
+                    <span class="text-xs font-medium text-gray-600">Biografía</span>
+                    <textarea v-model="newInstructor.bio" rows="3"
+                              placeholder="Descripción breve de la instructora..."
+                              class="border border-gray-200 rounded-xl px-3 py-2.5 text-sm outline-none focus:border-brand-mint resize-none"></textarea>
+                  </label>
+
+                  <label class="flex flex-col gap-1.5">
+                    <span class="text-xs font-medium text-gray-600 flex items-center gap-1.5">
+                      <IconBrandInstagram :size="13" class="text-pink-500" /> Instagram
+                    </span>
+                    <input v-model="newInstructor.instagram_url" type="url"
+                           placeholder="https://instagram.com/..."
+                           class="border border-gray-200 rounded-xl px-3 py-2.5 text-sm outline-none focus:border-brand-mint" />
+                  </label>
+
+                  <label class="flex flex-col gap-1.5">
+                    <span class="text-xs font-medium text-gray-600 flex items-center gap-1.5">
+                      <IconBrandYoutube :size="13" class="text-red-500" /> YouTube
+                    </span>
+                    <input v-model="newInstructor.youtube_url" type="url"
+                           placeholder="https://youtube.com/@..."
+                           class="border border-gray-200 rounded-xl px-3 py-2.5 text-sm outline-none focus:border-brand-mint" />
+                  </label>
+
+                  <label class="flex flex-col gap-1.5">
+                    <span class="text-xs font-medium text-gray-600">Orden de aparición</span>
+                    <input v-model.number="newInstructor.display_order" type="number" min="0"
+                           class="border border-gray-200 rounded-xl px-3 py-2.5 text-sm outline-none focus:border-brand-mint" />
+                  </label>
+                </div>
+
+                <div class="flex gap-2 mt-5">
+                  <button @click="createInstructor" :disabled="savingInstructor" class="btn-primary text-sm">
+                    <IconLoader2 v-if="savingInstructor" :size="15" class="animate-spin" />
+                    <IconCheck v-else :size="15" />
+                    {{ savingInstructor ? 'Guardando...' : 'Guardar instructora' }}
+                  </button>
+                  <button @click="showNewInstructor = false" class="btn-ghost text-sm">Cancelar</button>
+                </div>
+              </div>
+
+              <!-- Lista -->
+              <div v-if="instructorsLoading" class="p-8 text-center text-sm text-gray-400">Cargando...</div>
+              <div v-else-if="instructors.length === 0 && !showNewInstructor"
+                   class="p-12 text-center text-sm text-gray-400">
+                <IconStar :size="32" class="mx-auto mb-3 opacity-20" />
+                Sin instructoras todavía. Crea la primera.
+              </div>
+              <div v-else class="divide-y divide-gray-50">
+                <div v-for="inst in instructors" :key="inst.id"
+                     class="flex items-center gap-4 px-6 py-4">
+                  <!-- Photo -->
+                  <div class="w-12 h-12 rounded-full overflow-hidden bg-gradient-to-br
+                              from-emerald-50 to-teal-100 flex items-center justify-center
+                              flex-shrink-0 border border-gray-100">
+                    <img v-if="inst.photo_url" :src="inst.photo_url" class="w-full h-full object-cover" />
+                    <IconUser v-else :size="20" class="text-gray-300" />
+                  </div>
+
+                  <!-- Info -->
+                  <div class="flex-1 min-w-0">
+                    <div class="flex items-center gap-2 flex-wrap">
+                      <span class="text-sm font-semibold text-gray-900 truncate">{{ inst.full_name }}</span>
+                      <span v-if="inst.specialty"
+                            class="text-[10px] bg-emerald-50 text-brand-teal border border-brand-mint/30
+                                   rounded-full px-2 py-0.5 font-medium flex-shrink-0">
+                        {{ inst.specialty }}
+                      </span>
+                    </div>
+                    <p v-if="inst.bio" class="text-xs text-gray-400 mt-0.5 line-clamp-1">{{ inst.bio }}</p>
+                    <div class="flex items-center gap-3 mt-1">
+                      <a v-if="inst.instagram_url" :href="inst.instagram_url" target="_blank"
+                         class="flex items-center gap-1 text-[10px] text-pink-400 hover:text-pink-600 transition-colors">
+                        <IconBrandInstagram :size="12" /> Instagram
+                      </a>
+                      <a v-if="inst.youtube_url" :href="inst.youtube_url" target="_blank"
+                         class="flex items-center gap-1 text-[10px] text-red-400 hover:text-red-600 transition-colors">
+                        <IconBrandYoutube :size="12" /> YouTube
+                      </a>
+                    </div>
+                  </div>
+
+                  <!-- Order badge -->
+                  <div class="flex items-center gap-1 text-xs text-gray-300 flex-shrink-0">
+                    <IconGripVertical :size="14" />
+                    {{ inst.display_order }}
+                  </div>
+
+                  <!-- Actions -->
+                  <div class="flex items-center gap-1 flex-shrink-0">
+                    <button @click="toggleInstructor(inst)"
+                            :title="inst.is_active ? 'Desactivar' : 'Activar'"
+                            :class="inst.is_active
+                              ? 'text-brand-teal hover:text-red-400'
+                              : 'text-gray-300 hover:text-brand-teal'"
+                            class="transition-colors">
+                      <component :is="inst.is_active ? IconToggleRight : IconToggleLeft" :size="26" />
+                    </button>
+                    <button @click="deleteInstructor(inst.id)"
+                            class="p-1.5 rounded-lg hover:bg-red-50 hover:text-red-500 transition-colors text-gray-300">
+                      <IconTrash :size="15" />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </template>
+
         </main>
       </div>
     </div>
-  </div>
 </template>
+
+<style scoped>
+.fade-down-enter-active,
+.fade-down-leave-active {
+  transition: opacity 0.15s ease, transform 0.15s ease;
+}
+.fade-down-enter-from,
+.fade-down-leave-to {
+  opacity: 0;
+  transform: translateY(-6px);
+}
+
+.fade-enter-active,
+.fade-leave-active {
+  transition: opacity 0.2s ease;
+}
+.fade-enter-from,
+.fade-leave-to {
+  opacity: 0;
+}
+
+.slide-left-enter-active,
+.slide-left-leave-active {
+  transition: opacity 0.2s ease, transform 0.2s ease;
+}
+.slide-left-enter-from,
+.slide-left-leave-to {
+  opacity: 0;
+  transform: translateX(-16px);
+}
+</style>

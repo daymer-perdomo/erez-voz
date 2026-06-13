@@ -113,7 +113,10 @@ async function joinClass() {
 
   const { error: err } = await supabase
     .from('group_class_members')
-    .upsert({ class_id: classInfo.value.id, user_id: auth.user.id })
+    .upsert(
+      { class_id: classInfo.value.id, user_id: auth.user.id },
+      { onConflict: 'class_id,user_id', ignoreDuplicates: true }
+    )
 
   joining.value = false
 

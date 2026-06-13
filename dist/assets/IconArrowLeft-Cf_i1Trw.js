@@ -1,4 +1,4 @@
-import{c as e}from"./index-kmFOGN5i.js";/**
+import{c as e}from"./index-CAmhqtZK.js";/**
  * @license @tabler/icons-vue v3.44.0 - MIT
  *
  * This source code is licensed under the MIT license.

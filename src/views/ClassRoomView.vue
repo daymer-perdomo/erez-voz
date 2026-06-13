@@ -3,7 +3,7 @@ import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useRoute, useRouter, RouterLink } from 'vue-router'
 import type { RealtimeChannel } from '@supabase/supabase-js'
 import {
-  IconArrowLeft, IconUsers, IconMicrophone, IconPlayerPlay,
+  IconArrowLeft, IconUsers, IconMicrophone, IconPlayerPlay, IconPlayerPause,
   IconLoader2, IconWaveSine, IconClock,
 } from '@tabler/icons-vue'
 import { supabase } from '@/lib/supabase'
@@ -116,13 +116,34 @@ function latestRecording(userId: string) {
 }
 
 // ── Playback ─────────────────────────────────────────────────────────────
-async function playRecording(audioUrl: string) {
+const loadingId = ref<string | null>(null)
+const playingId = ref<string | null>(null)
+let currentAudio: HTMLAudioElement | null = null
+
+async function playRecording(recId: string, audioUrl: string) {
   if (!supabase) return
+
+  if (playingId.value === recId && currentAudio) {
+    currentAudio.pause()
+    return
+  }
+
+  if (currentAudio) { currentAudio.pause(); currentAudio = null; playingId.value = null }
+
+  loadingId.value = recId
   const path = audioUrl.includes('/audio-recordings/')
     ? audioUrl.split('/audio-recordings/')[1]
     : audioUrl
   const { data } = await supabase.storage.from('audio-recordings').createSignedUrl(path, 3600)
-  if (data?.signedUrl) new Audio(data.signedUrl).play()
+  loadingId.value = null
+  if (!data?.signedUrl) return
+
+  const audio = new Audio(data.signedUrl)
+  currentAudio = audio
+  audio.onplay   = () => { playingId.value = recId }
+  audio.onpause  = () => { playingId.value = null }
+  audio.onended  = () => { playingId.value = null; currentAudio = null }
+  audio.play()
 }
 
 // ── Helpers ──────────────────────────────────────────────────────────────
@@ -148,6 +169,7 @@ function avatarInitial(m: Member) {
 onMounted(loadClassroom)
 onUnmounted(() => {
   if (channel && supabase) supabase.removeChannel(channel)
+  if (currentAudio) { currentAudio.pause(); currentAudio = null }
 })
 </script>
 
@@ -292,10 +314,19 @@ onUnmounted(() => {
                     </span>
                   </div>
                   <button v-if="latestRecording(member.user_id)!.audio_url"
-                          @click="playRecording(latestRecording(member.user_id)!.audio_url!)"
-                          class="w-7 h-7 rounded-full bg-brand-mint/10 hover:bg-brand-mint/20
-                                 flex items-center justify-center transition-colors">
-                    <IconPlayerPlay :size="13" class="text-brand-teal" />
+                          @click="playRecording(latestRecording(member.user_id)!.id, latestRecording(member.user_id)!.audio_url!)"
+                          class="relative w-7 h-7 rounded-full flex items-center justify-center
+                                 transition-all duration-200"
+                          :class="playingId === latestRecording(member.user_id)!.id
+                            ? 'bg-brand-mint/20 hover:bg-brand-mint/30'
+                            : 'bg-brand-mint/10 hover:bg-brand-mint/20'">
+                    <span v-if="playingId === latestRecording(member.user_id)!.id"
+                          class="absolute inset-0 rounded-full bg-brand-mint/20 animate-ping"></span>
+                    <IconLoader2 v-if="loadingId === latestRecording(member.user_id)!.id"
+                                 :size="13" class="text-brand-teal animate-spin relative z-10" />
+                    <IconPlayerPause v-else-if="playingId === latestRecording(member.user_id)!.id"
+                                     :size="13" class="text-brand-teal relative z-10" />
+                    <IconPlayerPlay v-else :size="13" class="text-brand-teal relative z-10" />
                   </button>
                 </div>
                 <!-- Notes chips -->
