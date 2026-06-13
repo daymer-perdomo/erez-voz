@@ -8,13 +8,15 @@ import {
   IconMicrophone, IconFlame, IconCircleCheck, IconClock,
   IconBrandGoogle, IconUsers, IconExternalLink, IconMusic,
   IconPlayerStop, IconPlayerPlay, IconLogout, IconArrowRight,
-  IconLock, IconLoader2,
+  IconLock, IconLoader2, IconCamera, IconDeviceFloppy,
+  IconKey, IconEye, IconEyeOff, IconCreditCard, IconDoor,
 } from '@tabler/icons-vue'
 import AppBadge from '@/components/ui/AppBadge.vue'
 import { useAuthStore } from '@/stores/auth'
 import { useSubscriptionsStore } from '@/stores/subscriptions'
 import { useCoursesStore } from '@/stores/courses'
 import { useVocalAnalysis } from '@/composables/useVocalAnalysis'
+import { useClassPresence } from '@/composables/useClassPresence'
 import { supabase } from '@/lib/supabase'
 
 const auth        = useAuthStore()
@@ -22,8 +24,9 @@ const subs        = useSubscriptionsStore()
 const courseStore = useCoursesStore()
 const router      = useRouter()
 
-// Gate: user has no active subscription yet
-const gated = computed(() => !subs.loading && subs.active.length === 0)
+// Only evaluate gate after first subscriptions fetch completes
+const subsInitialized = ref(false)
+const gated = computed(() => subsInitialized.value && !subs.loading && subs.active.length === 0)
 
 // ── Real data ────────────────────────────────────────────────────────────
 const myCourses = computed(() =>
@@ -40,12 +43,112 @@ async function signOut() {
   router.push('/')
 }
 
+// ── Settings state ───────────────────────────────────────────────────────
+const settingsName      = ref('')
+const settingsSaving    = ref(false)
+const settingsMsg       = ref<{ text: string; ok: boolean } | null>(null)
+const newPassword       = ref('')
+const confirmPassword   = ref('')
+const showPassword      = ref(false)
+const passwordSaving    = ref(false)
+const passwordMsg       = ref<{ text: string; ok: boolean } | null>(null)
+const avatarInputRef    = ref<HTMLInputElement | null>(null)
+const avatarUploading   = ref(false)
+
+function initSettings() {
+  settingsName.value    = auth.fullName ?? auth.displayName
+  settingsMsg.value     = null
+  passwordMsg.value     = null
+  newPassword.value     = ''
+  confirmPassword.value = ''
+}
+
+async function saveProfile() {
+  if (!settingsName.value.trim()) return
+  settingsSaving.value = true
+  settingsMsg.value    = null
+  const { error } = await auth.updateProfile({ full_name: settingsName.value.trim() })
+  settingsSaving.value = false
+  settingsMsg.value = error
+    ? { text: error, ok: false }
+    : { text: 'Perfil actualizado', ok: true }
+}
+
+async function savePassword() {
+  if (newPassword.value.length < 6) {
+    passwordMsg.value = { text: 'Mínimo 6 caracteres', ok: false }; return
+  }
+  if (newPassword.value !== confirmPassword.value) {
+    passwordMsg.value = { text: 'Las contraseñas no coinciden', ok: false }; return
+  }
+  passwordSaving.value = true
+  passwordMsg.value    = null
+  const { error } = await auth.updatePassword(newPassword.value)
+  passwordSaving.value = false
+  if (error) {
+    passwordMsg.value = { text: error, ok: false }
+  } else {
+    passwordMsg.value     = { text: 'Contraseña actualizada', ok: true }
+    newPassword.value     = ''
+    confirmPassword.value = ''
+  }
+}
+
+async function onAvatarChange(e: Event) {
+  const file = (e.target as HTMLInputElement).files?.[0]
+  if (!file) return
+  avatarUploading.value = true
+  const { url, error } = await auth.uploadAvatar(file)
+  if (url) await auth.updateProfile({ avatar_url: url })
+  avatarUploading.value = false
+  settingsMsg.value = error ? { text: error, ok: false } : { text: 'Foto actualizada', ok: true }
+}
+
+// ── Class presence (student broadcasts recording state) ──────────────────
+const { joinClassChannels, updateRecordingState, isLive } = useClassPresence()
+
+// ── Group classes ────────────────────────────────────────────────────────
+type MyGroupClass = { id: string; title: string; slug: string; description: string | null }
+const myGroupClasses = ref<MyGroupClass[]>([])
+
+async function loadData(userId: string) {
+  await Promise.all([
+    subs.fetchSubscriptions(userId),
+    courseStore.fetchCourses(),
+  ])
+  subsInitialized.value = true
+
+  if (!supabase) return
+
+  // Fetch group class memberships
+  const { data: memberships } = await supabase
+    .from('group_class_members')
+    .select('class_id')
+    .eq('user_id', userId)
+
+  const classIds = (memberships ?? []).map((m: { class_id: string }) => m.class_id)
+
+  if (classIds.length > 0) {
+    const { data: classes } = await supabase
+      .from('group_classes')
+      .select('id, title, slug, description')
+      .in('id', classIds)
+      .eq('is_active', true)
+    myGroupClasses.value = (classes ?? []) as MyGroupClass[]
+    await joinClassChannels(classIds)
+  }
+}
+
 onMounted(async () => {
   if (auth.user) {
-    await Promise.all([
-      subs.fetchSubscriptions(auth.user.id),
-      courseStore.fetchCourses(),
-    ])
+    await loadData(auth.user.id)
+  }
+})
+
+// Safety net: if session arrives after mount (page reload timing)
+watch(() => auth.user, async (user) => {
+  if (user && !subsInitialized.value) {
+    await loadData(user.id)
   }
 })
 
@@ -128,8 +231,14 @@ const nav = [
   { id: 'settings',   label: 'Configuración',   icon: IconSettings },
 ]
 
-watch(activeSection, v => { if (v === 'recordings') fetchRecordings() })
-watch(isRecording,   v => { if (!v && activeSection.value === 'recordings') fetchRecordings() })
+watch(activeSection, v => {
+  if (v === 'settings') initSettings()
+  if (v === 'recordings') fetchRecordings()
+})
+watch(isRecording, v => {
+  if (!v && activeSection.value === 'recordings') fetchRecordings()
+  updateRecordingState(v)
+})
 
 // ── Demo upcoming session ────────────────────────────────────────────────
 const upcomingSession = {
@@ -334,6 +443,57 @@ const upcomingSession = {
                   <span class="text-sm text-gray-800 flex-1 truncate">{{ course.title }}</span>
                   <AppBadge variant="active">Activo</AppBadge>
                 </div>
+              </div>
+            </div>
+
+            <!-- Mis clases grupales preview -->
+            <div v-if="myGroupClasses.length > 0" class="card p-5">
+              <div class="flex items-center gap-2 text-sm font-semibold text-gray-900 mb-4">
+                <IconDoor :size="16" class="text-brand-mint" />
+                Mis clases grupales
+              </div>
+              <div class="flex flex-col gap-2">
+                <RouterLink
+                  v-for="gc in myGroupClasses"
+                  :key="gc.id"
+                  :to="`/clase/${gc.slug}`"
+                  class="flex items-center gap-3 py-2.5 px-3 rounded-xl border transition-all duration-300 group"
+                  :class="isLive(gc.id)
+                    ? 'border-red-200 bg-red-50/40 hover:bg-red-50/70'
+                    : 'border-gray-100 hover:border-brand-mint/30 hover:bg-emerald-50/30'"
+                >
+                  <!-- Icon / live pulse -->
+                  <div class="relative w-8 h-8 flex-shrink-0">
+                    <div class="w-8 h-8 rounded-lg flex items-center justify-center"
+                         :class="isLive(gc.id) ? 'bg-red-50' : 'bg-emerald-50'">
+                      <IconDoor :size="15" :class="isLive(gc.id) ? 'text-red-400' : 'text-brand-teal'" />
+                    </div>
+                    <!-- Pulse ring when live -->
+                    <span v-if="isLive(gc.id)"
+                          class="absolute -top-0.5 -right-0.5 w-3 h-3">
+                      <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75"></span>
+                      <span class="relative inline-flex rounded-full h-3 w-3 bg-red-500"></span>
+                    </span>
+                  </div>
+
+                  <div class="flex-1 min-w-0">
+                    <div class="flex items-center gap-2">
+                      <span class="text-sm font-medium text-gray-900 truncate">{{ gc.title }}</span>
+                      <span v-if="isLive(gc.id)"
+                            class="flex-shrink-0 text-[10px] font-bold tracking-wider text-red-500
+                                   bg-red-100 border border-red-200 rounded-full px-2 py-0.5 uppercase">
+                        En vivo
+                      </span>
+                    </div>
+                    <div class="text-xs mt-0.5"
+                         :class="isLive(gc.id) ? 'text-red-400' : 'text-gray-400'">
+                      {{ isLive(gc.id) ? 'El instructor está dando clase ahora' : (gc.description || 'Clase grupal') }}
+                    </div>
+                  </div>
+
+                  <IconExternalLink :size="14" class="flex-shrink-0 transition-colors"
+                                    :class="isLive(gc.id) ? 'text-red-300 group-hover:text-red-400' : 'text-gray-300 group-hover:text-brand-mint'" />
+                </RouterLink>
               </div>
             </div>
 
@@ -618,32 +778,174 @@ const upcomingSession = {
 
           <!-- ── CONFIGURACIÓN ──────────────────────────────────────────── -->
           <template v-if="activeSection === 'settings'">
+
+            <!-- Avatar + nombre -->
             <div class="card p-6 flex flex-col gap-5">
               <div class="flex items-center gap-2 text-sm font-semibold text-gray-900">
                 <IconSettings :size="18" class="text-brand-mint" />
-                Configuración de cuenta
+                Mi perfil
               </div>
 
-              <div class="flex items-center gap-4 p-4 rounded-xl bg-gray-50 border border-gray-100">
-                <div class="w-12 h-12 rounded-full bg-gradient-to-br from-brand-mint to-brand-teal
-                            flex items-center justify-center text-white font-semibold font-display text-lg">
-                  {{ auth.avatarInitial }}
-                </div>
-                <div>
+              <!-- Avatar -->
+              <div class="flex items-center gap-5">
+                <label class="cursor-pointer group relative flex-shrink-0">
+                  <div class="w-20 h-20 rounded-full overflow-hidden bg-gradient-to-br from-emerald-50
+                              to-teal-100 border-2 border-transparent group-hover:border-brand-mint/50
+                              transition-colors flex items-center justify-center">
+                    <img v-if="auth.avatarUrl" :src="auth.avatarUrl"
+                         class="w-full h-full object-cover" />
+                    <span v-else
+                          class="font-display text-3xl font-semibold text-brand-teal">
+                      {{ auth.avatarInitial }}
+                    </span>
+                  </div>
+                  <div class="absolute -bottom-0.5 -right-0.5 w-7 h-7 rounded-full
+                              bg-brand-mint flex items-center justify-center shadow-sm">
+                    <IconLoader2 v-if="avatarUploading" :size="13" class="text-white animate-spin" />
+                    <IconCamera v-else :size="13" class="text-white" />
+                  </div>
+                  <input ref="avatarInputRef" type="file" accept="image/*"
+                         class="hidden" @change="onAvatarChange" />
+                </label>
+                <div class="flex-1 min-w-0">
                   <div class="font-medium text-gray-900">{{ auth.displayName }}</div>
                   <div class="text-xs text-gray-400 mt-0.5">{{ auth.user?.email }}</div>
+                  <div class="text-xs text-gray-300 mt-1">Haz clic en la foto para cambiarla</div>
                 </div>
               </div>
 
-              <div class="h-px bg-gray-100" />
+              <!-- Nombre -->
+              <div class="flex flex-col gap-1.5">
+                <label class="text-xs font-medium text-gray-600">Nombre completo</label>
+                <div class="flex gap-2">
+                  <input v-model="settingsName" type="text" placeholder="Tu nombre"
+                         class="flex-1 border border-gray-200 rounded-xl px-3 py-2.5 text-sm
+                                outline-none focus:border-brand-mint transition-colors" />
+                  <button class="btn-primary px-4 py-2.5 text-sm flex-shrink-0"
+                          :disabled="settingsSaving"
+                          @click="saveProfile">
+                    <IconLoader2 v-if="settingsSaving" :size="15" class="animate-spin" />
+                    <IconDeviceFloppy v-else :size="15" />
+                    Guardar
+                  </button>
+                </div>
+              </div>
 
+              <!-- Feedback -->
+              <div v-if="settingsMsg"
+                   :class="settingsMsg.ok
+                     ? 'bg-emerald-50 border-brand-mint/30 text-brand-teal'
+                     : 'bg-red-50 border-red-200 text-red-600'"
+                   class="text-xs border rounded-xl px-4 py-2.5">
+                {{ settingsMsg.text }}
+              </div>
+            </div>
+
+            <!-- Suscripción activa -->
+            <div class="card p-6 flex flex-col gap-4">
+              <div class="flex items-center gap-2 text-sm font-semibold text-gray-900">
+                <IconCreditCard :size="18" class="text-brand-mint" />
+                Mi suscripción
+              </div>
+
+              <div v-if="subs.loading" class="text-sm text-gray-400">Cargando...</div>
+
+              <div v-else-if="subs.active.length === 0"
+                   class="text-sm text-gray-400 py-2">
+                Sin suscripción activa.
+                <RouterLink to="/cursos" class="text-brand-teal hover:underline ml-1">
+                  Ver cursos →
+                </RouterLink>
+              </div>
+
+              <div v-else class="flex flex-col gap-3">
+                <div v-for="sub in subs.active" :key="sub.id"
+                     class="flex items-center gap-4 p-4 rounded-xl border border-emerald-100
+                            bg-emerald-50/30">
+                  <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-brand-mint to-brand-teal
+                              flex items-center justify-center flex-shrink-0">
+                    <IconMusic :size="16" class="text-white" />
+                  </div>
+                  <div class="flex-1 min-w-0">
+                    <div class="text-sm font-semibold text-gray-900 truncate">
+                      {{ courseStore.courses.find(c => c.id === sub.course_id)?.title ?? 'Curso' }}
+                    </div>
+                    <div class="text-xs text-gray-400 mt-0.5">
+                      Desde {{ new Date(sub.starts_at).toLocaleDateString('es-CO', { day:'2-digit', month:'short', year:'numeric' }) }}
+                      · Vence {{ sub.expires_at ? new Date(sub.expires_at).toLocaleDateString('es-CO', { day:'2-digit', month:'short', year:'numeric' }) : '—' }}
+                    </div>
+                  </div>
+                  <span class="text-xs font-semibold text-emerald-600 bg-emerald-100
+                               px-2.5 py-1 rounded-full flex-shrink-0">Activa</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Cambiar contraseña -->
+            <div class="card p-6 flex flex-col gap-5">
+              <div class="flex items-center gap-2 text-sm font-semibold text-gray-900">
+                <IconKey :size="18" class="text-brand-mint" />
+                Cambiar contraseña
+              </div>
+
+              <div class="flex flex-col gap-3">
+                <div class="flex flex-col gap-1.5">
+                  <label class="text-xs font-medium text-gray-600">Nueva contraseña</label>
+                  <div class="flex items-center gap-2 border border-gray-200 rounded-xl px-3 py-2.5
+                              focus-within:border-brand-mint transition-colors">
+                    <IconLock :size="16" class="text-gray-300 flex-shrink-0" />
+                    <input v-model="newPassword"
+                           :type="showPassword ? 'text' : 'password'"
+                           placeholder="Mínimo 6 caracteres" minlength="6"
+                           class="flex-1 text-sm outline-none bg-transparent placeholder-gray-300" />
+                    <button type="button" @click="showPassword = !showPassword"
+                            class="text-gray-300 hover:text-gray-500 transition-colors">
+                      <IconEyeOff v-if="showPassword" :size="15" />
+                      <IconEye v-else :size="15" />
+                    </button>
+                  </div>
+                </div>
+
+                <div class="flex flex-col gap-1.5">
+                  <label class="text-xs font-medium text-gray-600">Confirmar contraseña</label>
+                  <div class="flex items-center gap-2 border border-gray-200 rounded-xl px-3 py-2.5
+                              focus-within:border-brand-mint transition-colors">
+                    <IconLock :size="16" class="text-gray-300 flex-shrink-0" />
+                    <input v-model="confirmPassword"
+                           :type="showPassword ? 'text' : 'password'"
+                           placeholder="Repite la contraseña"
+                           class="flex-1 text-sm outline-none bg-transparent placeholder-gray-300" />
+                  </div>
+                </div>
+
+                <button class="btn-primary justify-center"
+                        :disabled="passwordSaving || !newPassword"
+                        @click="savePassword">
+                  <IconLoader2 v-if="passwordSaving" :size="15" class="animate-spin" />
+                  <IconKey v-else :size="15" />
+                  {{ passwordSaving ? 'Actualizando...' : 'Actualizar contraseña' }}
+                </button>
+
+                <div v-if="passwordMsg"
+                     :class="passwordMsg.ok
+                       ? 'bg-emerald-50 border-brand-mint/30 text-brand-teal'
+                       : 'bg-red-50 border-red-200 text-red-600'"
+                     class="text-xs border rounded-xl px-4 py-2.5">
+                  {{ passwordMsg.text }}
+                </div>
+              </div>
+            </div>
+
+            <!-- Cerrar sesión -->
+            <div class="card p-5">
               <button @click="signOut"
                       class="flex items-center gap-2 text-sm text-red-500 hover:text-red-600
-                             hover:bg-red-50 px-4 py-2.5 rounded-xl transition-colors w-fit">
+                             hover:bg-red-50 px-4 py-2.5 rounded-xl transition-colors">
                 <IconLogout :size="16" />
                 Cerrar sesión
               </button>
             </div>
+
           </template>
 
         </main>

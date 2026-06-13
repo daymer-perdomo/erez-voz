@@ -44,6 +44,17 @@ const router = createRouter({
       component: () => import('@/views/AuthView.vue'),
     },
     {
+      path: '/clase/:slug',
+      name: 'class-join',
+      component: () => import('@/views/ClassJoinView.vue'),
+    },
+    {
+      path: '/aula/clase/:id',
+      name: 'classroom',
+      component: () => import('@/views/ClassRoomView.vue'),
+      meta: { requiresAuth: true, requiresAdmin: true },
+    },
+    {
       path: '/:pathMatch(.*)*',
       redirect: '/',
     },

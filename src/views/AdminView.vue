@@ -6,7 +6,9 @@ import {
   IconPlus, IconCheck, IconX, IconBrandGoogle,
   IconClock, IconLink, IconRefresh, IconPhoto,
   IconToggleLeft, IconToggleRight, IconCurrencyDollar,
+  IconDoor, IconCopy, IconExternalLink, IconLoader2,
 } from '@tabler/icons-vue'
+import { useRouter } from 'vue-router'
 import { supabase } from '@/lib/supabase'
 
 // ── Types ────────────────────────────────────────────────────────────────
@@ -30,14 +32,17 @@ type Course = {
   price: number; currency: string; cover_url: string | null; is_active: boolean
 }
 
+const router = useRouter()
+
 // ── Section ──────────────────────────────────────────────────────────────
 const activeSection = ref('dashboard')
 const nav = [
-  { id: 'dashboard',      label: 'Dashboard',       icon: IconLayoutDashboard },
-  { id: 'users',          label: 'Usuarios',         icon: IconUsers },
-  { id: 'subscriptions',  label: 'Suscripciones',    icon: IconCreditCard },
-  { id: 'sessions',       label: 'Clases',           icon: IconCalendarEvent },
-  { id: 'courses',        label: 'Cursos',           icon: IconBooks },
+  { id: 'dashboard',      label: 'Dashboard',        icon: IconLayoutDashboard },
+  { id: 'users',          label: 'Usuarios',          icon: IconUsers },
+  { id: 'subscriptions',  label: 'Suscripciones',     icon: IconCreditCard },
+  { id: 'sessions',       label: 'Clases',            icon: IconCalendarEvent },
+  { id: 'courses',        label: 'Cursos',            icon: IconBooks },
+  { id: 'groupclasses',   label: 'Clases Grupales',   icon: IconDoor },
 ]
 
 // ── Dashboard stats ──────────────────────────────────────────────────────
@@ -242,6 +247,77 @@ async function toggleCourse(course: Course) {
   course.is_active = !course.is_active
 }
 
+// ── Group Classes ────────────────────────────────────────────────────────
+type GroupClass = {
+  id: string; title: string; description: string | null
+  slug: string; is_active: boolean; created_at: string; course_id: string | null
+}
+
+const groupClasses        = ref<GroupClass[]>([])
+const groupClassesLoading = ref(false)
+const showNewClass        = ref(false)
+const savingClass         = ref(false)
+const copiedSlug          = ref<string | null>(null)
+
+const newClass = ref({ title: '', description: '', slug: '', course_id: '' })
+
+function toSlug(s: string) {
+  return s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '')
+}
+
+async function loadGroupClasses() {
+  if (!supabase) return
+  groupClassesLoading.value = true
+  const { data } = await supabase
+    .from('group_classes')
+    .select('*')
+    .order('created_at', { ascending: false })
+  groupClasses.value        = (data ?? []) as GroupClass[]
+  groupClassesLoading.value = false
+}
+
+async function createGroupClass() {
+  if (!supabase || !newClass.value.title) return
+  savingClass.value = true
+  const slug = newClass.value.slug || toSlug(newClass.value.title) + '-' + Math.random().toString(36).slice(2, 6)
+  const { data } = await supabase
+    .from('group_classes')
+    .insert({
+      title:       newClass.value.title,
+      description: newClass.value.description || null,
+      slug,
+      course_id:   newClass.value.course_id || null,
+    })
+    .select()
+    .single()
+  if (data) groupClasses.value.unshift(data as GroupClass)
+  savingClass.value = false
+  showNewClass.value = false
+  newClass.value = { title: '', description: '', slug: '', course_id: '' }
+}
+
+async function toggleGroupClass(gc: GroupClass) {
+  if (!supabase) return
+  await supabase.from('group_classes').update({ is_active: !gc.is_active }).eq('id', gc.id)
+  gc.is_active = !gc.is_active
+}
+
+async function deleteGroupClass(id: string) {
+  if (!supabase || !confirm('¿Eliminar esta clase grupal?')) return
+  await supabase.from('group_classes').delete().eq('id', id)
+  groupClasses.value = groupClasses.value.filter(c => c.id !== id)
+}
+
+function classJoinUrl(slug: string) {
+  return `${window.location.origin}/clase/${slug}`
+}
+
+async function copyLink(slug: string) {
+  await navigator.clipboard.writeText(classJoinUrl(slug))
+  copiedSlug.value = slug
+  setTimeout(() => { copiedSlug.value = null }, 2000)
+}
+
 // ── Utils ─────────────────────────────────────────────────────────────────
 const ROLE_LABELS: Record<string, string> = {
   admin: 'Admin', instructor: 'Instructor', estudiante: 'Estudiante',
@@ -269,6 +345,7 @@ async function switchSection(id: string) {
   if (id === 'subscriptions') { await loadSubs() }
   if (id === 'sessions')      { await Promise.all([loadSessions(), loadCourses()]) }
   if (id === 'courses')       { await loadCoursesAdmin() }
+  if (id === 'groupclasses')  { await Promise.all([loadGroupClasses(), loadCourses()]) }
 }
 
 onMounted(() => switchSection('dashboard'))
@@ -720,6 +797,154 @@ onMounted(() => switchSection('dashboard'))
                   </button>
                   <button @click="editingCourse = null" class="btn-ghost text-sm px-4">
                     Cancelar
+                  </button>
+                </div>
+              </div>
+            </div>
+          </template>
+
+          <!-- ── CLASES GRUPALES ───────────────────────────────────────── -->
+          <template v-if="activeSection === 'groupclasses'">
+            <div class="flex items-center justify-between">
+              <div class="text-sm font-semibold text-gray-900 flex items-center gap-2">
+                <IconDoor :size="17" class="text-brand-mint" /> Clases grupales
+              </div>
+              <button @click="showNewClass = !showNewClass" class="btn-primary text-sm">
+                <IconPlus :size="15" /> Nueva clase
+              </button>
+            </div>
+
+            <!-- Form nueva clase grupal -->
+            <div v-if="showNewClass" class="card p-6">
+              <h3 class="font-display text-base font-medium text-gray-900 mb-4">
+                Crear clase grupal
+              </h3>
+              <div class="flex flex-col gap-3">
+                <label class="flex flex-col gap-1.5">
+                  <span class="text-xs font-medium text-gray-600">Nombre de la clase</span>
+                  <input v-model="newClass.title" type="text" placeholder="Ej: Técnica Vocal Avanzada"
+                         class="border border-gray-200 rounded-xl px-3 py-2.5 text-sm outline-none
+                                focus:border-brand-mint"
+                         @input="!newClass.slug && (newClass.slug = toSlug(newClass.title))" />
+                </label>
+
+                <label class="flex flex-col gap-1.5">
+                  <span class="text-xs font-medium text-gray-600">Descripción (opcional)</span>
+                  <textarea v-model="newClass.description" rows="2" placeholder="Descripción breve..."
+                            class="border border-gray-200 rounded-xl px-3 py-2.5 text-sm outline-none
+                                   focus:border-brand-mint resize-none"></textarea>
+                </label>
+
+                <label class="flex flex-col gap-1.5">
+                  <span class="text-xs font-medium text-gray-600">Curso asociado</span>
+                  <select v-model="newClass.course_id"
+                          class="border border-gray-200 rounded-xl px-3 py-2.5 text-sm outline-none
+                                 focus:border-brand-mint bg-white">
+                    <option value="">Sin curso (acceso libre)</option>
+                    <option v-for="c in courses" :key="c.id" :value="c.id">{{ c.title }}</option>
+                  </select>
+                </label>
+
+                <label class="flex flex-col gap-1.5">
+                  <span class="text-xs font-medium text-gray-600">Slug del enlace</span>
+                  <div class="flex items-center gap-2 border border-gray-200 rounded-xl px-3 py-2.5
+                              focus-within:border-brand-mint transition-colors text-sm">
+                    <span class="text-gray-300 flex-shrink-0">/clase/</span>
+                    <input v-model="newClass.slug" type="text" placeholder="mi-clase"
+                           class="flex-1 outline-none bg-transparent" />
+                  </div>
+                </label>
+              </div>
+
+              <div class="flex gap-2 mt-5">
+                <button @click="createGroupClass" :disabled="savingClass || !newClass.title"
+                        class="btn-primary text-sm disabled:opacity-60">
+                  <IconLoader2 v-if="savingClass" :size="15" class="animate-spin" />
+                  <IconCheck v-else :size="15" />
+                  {{ savingClass ? 'Guardando...' : 'Crear clase' }}
+                </button>
+                <button @click="showNewClass = false" class="btn-ghost text-sm">Cancelar</button>
+              </div>
+            </div>
+
+            <!-- Lista de clases grupales -->
+            <div v-if="groupClassesLoading" class="card p-8 text-center text-sm text-gray-400">
+              Cargando...
+            </div>
+            <div v-else-if="groupClasses.length === 0 && !showNewClass"
+                 class="card p-10 text-center text-gray-400">
+              <IconDoor :size="32" class="mx-auto mb-3 opacity-30" />
+              <p class="text-sm">Sin clases grupales. Crea una para empezar.</p>
+            </div>
+
+            <div v-else class="flex flex-col gap-3">
+              <div v-for="gc in groupClasses" :key="gc.id"
+                   class="card p-5 flex items-center gap-4">
+                <!-- Status indicator -->
+                <div class="w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0"
+                     :class="gc.is_active ? 'bg-emerald-50' : 'bg-gray-50'">
+                  <IconDoor :size="18" :class="gc.is_active ? 'text-brand-teal' : 'text-gray-300'" />
+                </div>
+
+                <div class="flex-1 min-w-0">
+                  <div class="flex items-center gap-2">
+                    <span class="text-sm font-semibold text-gray-900 truncate">{{ gc.title }}</span>
+                    <span :class="gc.is_active
+                        ? 'bg-emerald-50 text-brand-teal border-brand-mint/30'
+                        : 'bg-gray-50 text-gray-400 border-gray-200'"
+                          class="text-[10px] font-semibold px-2 py-0.5 rounded-full border flex-shrink-0">
+                      {{ gc.is_active ? 'Activa' : 'Inactiva' }}
+                    </span>
+                  </div>
+                  <div v-if="gc.description" class="text-xs text-gray-400 mt-0.5 truncate">
+                    {{ gc.description }}
+                  </div>
+                  <div class="flex items-center gap-2 mt-0.5">
+                    <span class="text-xs text-gray-300 font-mono">/clase/{{ gc.slug }}</span>
+                    <span v-if="gc.course_id"
+                          class="text-[10px] bg-teal-50 text-brand-teal border border-brand-mint/20
+                                 px-1.5 py-0.5 rounded font-medium">
+                      {{ courses.find(c => c.id === gc.course_id)?.title ?? 'Curso' }}
+                    </span>
+                    <span v-else class="text-[10px] text-gray-300">Sin curso</span>
+                  </div>
+                </div>
+
+                <div class="flex items-center gap-1 flex-shrink-0">
+                  <!-- Copiar link -->
+                  <button @click="copyLink(gc.slug)"
+                          :title="copiedSlug === gc.slug ? '¡Copiado!' : 'Copiar enlace'"
+                          :class="copiedSlug === gc.slug
+                            ? 'text-brand-teal bg-emerald-50 border-brand-mint/30'
+                            : 'text-gray-400 hover:text-brand-teal hover:bg-emerald-50'"
+                          class="p-2 rounded-xl border border-transparent transition-colors">
+                    <IconCheck v-if="copiedSlug === gc.slug" :size="15" />
+                    <IconCopy v-else :size="15" />
+                  </button>
+
+                  <!-- Ver sala en vivo -->
+                  <button @click="router.push(`/aula/clase/${gc.id}`)"
+                          title="Ver sala en vivo"
+                          class="p-2 rounded-xl border border-transparent text-gray-400
+                                 hover:text-brand-teal hover:bg-emerald-50 transition-colors">
+                    <IconExternalLink :size="15" />
+                  </button>
+
+                  <!-- Toggle activo/inactivo -->
+                  <button @click="toggleGroupClass(gc)"
+                          :title="gc.is_active ? 'Desactivar' : 'Activar'"
+                          :class="gc.is_active
+                            ? 'text-brand-teal hover:text-red-400'
+                            : 'text-gray-300 hover:text-brand-teal'"
+                          class="transition-colors px-1">
+                    <component :is="gc.is_active ? IconToggleRight : IconToggleLeft" :size="24" />
+                  </button>
+
+                  <!-- Eliminar -->
+                  <button @click="deleteGroupClass(gc.id)"
+                          class="p-2 rounded-xl border border-transparent text-gray-300
+                                 hover:text-red-500 hover:bg-red-50 transition-colors">
+                    <IconTrash :size="15" />
                   </button>
                 </div>
               </div>

@@ -141,6 +141,60 @@ export type Database = {
         }
         Relationships: []
       }
+      group_classes: {
+        Row: {
+          id: string
+          title: string
+          description: string | null
+          instructor_id: string | null
+          slug: string
+          is_active: boolean
+          course_id: string | null
+          created_at: string
+        }
+        Insert: {
+          id?: string
+          title: string
+          description?: string | null
+          instructor_id?: string | null
+          slug: string
+          is_active?: boolean
+          course_id?: string | null
+          created_at?: string
+        }
+        Update: {
+          id?: string
+          title?: string
+          description?: string | null
+          instructor_id?: string | null
+          slug?: string
+          is_active?: boolean
+          course_id?: string | null
+          created_at?: string
+        }
+        Relationships: []
+      }
+      group_class_members: {
+        Row: {
+          id: string
+          class_id: string
+          user_id: string
+          joined_at: string
+        }
+        Insert: {
+          id?: string
+          class_id: string
+          user_id: string
+          joined_at?: string
+        }
+        Update: {
+          id?: string
+          class_id?: string
+          user_id?: string
+          joined_at?: string
+        }
+        Relationships: []
+      }
       subscriptions: {
         Row: {
           course_id: string

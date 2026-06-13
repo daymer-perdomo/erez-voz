@@ -11,14 +11,20 @@ const pinia = createPinia()
 app.use(pinia)
 app.use(router)
 
-// Fires once on load with the current session (restores on reload),
-// then on every sign-in / sign-out event.
-if (supabase) {
-  supabase.auth.onAuthStateChange((_event, session) => {
-    import('@/stores/auth').then(({ useAuthStore }) => {
-      useAuthStore().setSession(session)
+async function bootstrap() {
+  if (supabase) {
+    // Restore session synchronously before router runs, so guards have auth state
+    const { useAuthStore } = await import('@/stores/auth')
+    const { data: { session } } = await supabase.auth.getSession()
+    useAuthStore().setSession(session)
+
+    // Keep listening for sign-in / sign-out events after bootstrap
+    supabase.auth.onAuthStateChange((_event, newSession) => {
+      useAuthStore().setSession(newSession)
     })
-  })
+  }
+
+  app.mount('#app')
 }
 
-app.mount('#app')
+bootstrap()

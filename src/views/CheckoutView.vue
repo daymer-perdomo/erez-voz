@@ -26,7 +26,8 @@ async function simulatePay() {
   simulating.value = false
   done.value       = true
 
-  setTimeout(() => router.push('/aula'), 1800)
+  const returnTo = route.query.returnTo as string | undefined
+  setTimeout(() => router.push(returnTo ?? '/aula'), 1800)
 }
 </script>
 
