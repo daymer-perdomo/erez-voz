@@ -1,0 +1,89 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    font-family: 'Inter', system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  body {
+    @apply bg-white text-gray-900;
+  }
+
+  h1, h2, h3, h4 {
+    font-family: 'Fraunces', Georgia, serif;
+  }
+}
+
+@layer components {
+  .glass-panel {
+    @apply bg-white/80 backdrop-blur-xl border border-brand-mint/30 shadow-glass;
+  }
+
+  .glass-nav {
+    @apply bg-white/75 backdrop-blur-xl border-b border-brand-mint/20;
+  }
+
+  .navbar {
+    @apply bg-white/95 backdrop-blur-xl border-b border-gray-100 shadow-sm;
+  }
+
+  .btn-primary {
+    @apply inline-flex items-center gap-2 bg-brand-mint text-gray-900 font-semibold
+           px-6 py-3 rounded-full transition-all duration-200
+           hover:bg-brand-teal hover:text-white active:scale-95;
+  }
+
+  .btn-dark {
+    @apply inline-flex items-center gap-2 bg-gray-900 text-white font-medium
+           px-6 py-3 rounded-full transition-all duration-200
+           hover:bg-gray-700 active:scale-95;
+  }
+
+  .btn-ghost {
+    @apply inline-flex items-center gap-2 bg-transparent text-gray-800 font-medium
+           px-5 py-3 rounded-full border border-gray-200 transition-all duration-200
+           hover:border-brand-mint hover:text-brand-teal active:scale-95;
+  }
+
+  .card {
+    @apply bg-white border border-gray-100 rounded-2xl shadow-card;
+  }
+
+  .note-chip-on {
+    @apply bg-emerald-50 border border-brand-mint/40 text-brand-teal
+           font-display font-semibold px-3 py-1 rounded-lg text-sm;
+  }
+
+  .note-chip-off {
+    @apply bg-red-50 border border-red-200 text-red-500
+           font-display font-semibold px-3 py-1 rounded-lg text-sm;
+  }
+
+  .note-chip-active {
+    @apply bg-brand-mint border border-brand-mint text-gray-900
+           font-display font-semibold px-3 py-1 rounded-lg text-sm;
+  }
+}
+
+/* Waveform animation */
+@keyframes waveBar {
+  0%, 100% { transform: scaleY(0.35); }
+  50%       { transform: scaleY(1); }
+}
+
+.wave-bar {
+  @apply w-1 rounded-sm bg-brand-mint;
+  animation: waveBar 1s ease-in-out infinite;
+}
+
+/* Blink for live indicator */
+@keyframes blink {
+  0%, 100% { opacity: 1; }
+  50%       { opacity: 0.2; }
+}
+
+.blink { animation: blink 1s infinite; }
