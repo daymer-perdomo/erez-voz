@@ -111,11 +111,14 @@ Deno.serve(async (req) => {
     if (installmentPlanNum === 1) {
       const reference = `${type}-${itemId}-${crypto.randomUUID()}`
 
+      let oneTimeSubscriptionId: string | null = null
       if (type === 'course') {
-        const { error: insertError } = await admin.from('subscriptions').insert({
-          user_id: user.id, course_id: itemId, status: 'pending', payment_reference: reference,
-        })
-        if (insertError) throw new Error(insertError.message)
+        const { data: sub, error: insertError } = await admin.from('subscriptions')
+          .insert({ user_id: user.id, course_id: itemId, status: 'pending', payment_reference: reference })
+          .select('id')
+          .single()
+        if (insertError || !sub) throw new Error(insertError?.message ?? 'No se pudo iniciar la suscripción')
+        oneTimeSubscriptionId = sub.id
       } else {
         // material_purchases tiene una constraint única (user_id, material_id): un reintento
         // de pago (p.ej. tras un rechazo) debe reescribir la misma fila, no insertar otra.
@@ -149,7 +152,7 @@ Deno.serve(async (req) => {
         .update({ wompi_transaction_id: transaction.id })
         .eq('payment_reference', reference)
 
-      return respondWithTransaction(reference, transaction)
+      return respondWithTransaction(reference, transaction, oneTimeSubscriptionId)
     }
 
     // ── Camino a cuotas propias (solo cursos) ────────────────────────────────────────────
@@ -216,14 +219,14 @@ Deno.serve(async (req) => {
       .update({ wompi_transaction_id: transaction.id })
       .eq('payment_reference', firstReference)
 
-    return respondWithTransaction(firstReference, transaction)
+    return respondWithTransaction(firstReference, transaction, subscription.id)
   } catch (e) {
     const message = e instanceof Error ? e.message : 'Error inesperado'
     return new Response(JSON.stringify({ error: message }), { status: 400, headers: corsHeaders })
   }
 })
 
-function respondWithTransaction(reference: string, transaction: Record<string, unknown>) {
+function respondWithTransaction(reference: string, transaction: Record<string, unknown>, subscriptionId: string | null) {
   const extra = (transaction.payment_method as Record<string, unknown> | undefined)?.extra as
     Record<string, unknown> | undefined
   const auth = extra?.three_ds_auth as Record<string, unknown> | undefined
@@ -241,6 +244,10 @@ function respondWithTransaction(reference: string, transaction: Record<string, u
       transactionId: transaction.id,
       status: transaction.status,
       threeDs,
+      // Para cursos, el frontend escucha cambios en subscriptions por id (no por
+      // payment_reference — en el camino a cuotas esa columna queda en null a propósito,
+      // la referencia real vive en la fila de la cuota).
+      subscriptionId,
     }),
     { headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
   )

@@ -3,14 +3,18 @@ import { computed, reactive, ref } from 'vue'
 import { IconLock, IconCheck, IconX, IconLoader2, IconShieldCheck } from '@tabler/icons-vue'
 import type { AcceptanceTokens, CardFields, ThreeDsChallenge, WompiChargeStatus } from '@/composables/useWompiCharge'
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   amount: number
   currency: string
   status: WompiChargeStatus
   error: string | null
   acceptance: AcceptanceTokens | null
   threeDs: ThreeDsChallenge | null
-}>()
+  // Cuotas propias de EresVoz (cobro automático recurrente) — solo aplican a cursos.
+  allowInstallmentPlan?: boolean
+}>(), {
+  allowInstallmentPlan: false,
+})
 
 const emit = defineEmits<{
   submit: [payload: CardFields]
@@ -20,7 +24,7 @@ const emit = defineEmits<{
 const currentYear = new Date().getFullYear()
 const years = Array.from({ length: 15 }, (_, i) => String(currentYear + i))
 const months = Array.from({ length: 12 }, (_, i) => String(i + 1).padStart(2, '0'))
-const installmentOptions = [1, 2, 3, 6, 9, 12]
+const planOptions = [1, 3, 6]
 
 const form = reactive({
   number: '',
@@ -29,8 +33,14 @@ const form = reactive({
   expYear: years[0],
   cvc: '',
   email: '',
-  installments: 1,
+  installmentPlan: 1,
 })
+
+function planLabel(n: number) {
+  if (n === 1) return 'Pago único'
+  const perInstallment = Math.round(props.amount / n)
+  return `${n} cuotas mensuales de $${perInstallment.toLocaleString('es-CO')}`
+}
 
 const acceptTerms = ref(false)
 const acceptPersonalData = ref(false)
@@ -103,14 +113,15 @@ function onSubmit() {
                class="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm outline-none focus:border-brand-mint" />
       </div>
 
-      <div>
-        <label class="text-xs font-medium text-gray-600 mb-1 block">Cuotas</label>
-        <select v-model.number="form.installments"
+      <div v-if="allowInstallmentPlan">
+        <label class="text-xs font-medium text-gray-600 mb-1 block">Plan de pago</label>
+        <select v-model.number="form.installmentPlan"
                 class="w-full border border-gray-200 rounded-xl px-2 py-2.5 text-sm outline-none focus:border-brand-mint">
-          <option v-for="n in installmentOptions" :key="n" :value="n">
-            {{ n === 1 ? 'Pago de contado' : `${n} cuotas` }}
-          </option>
+          <option v-for="n in planOptions" :key="n" :value="n">{{ planLabel(n) }}</option>
         </select>
+        <p v-if="form.installmentPlan > 1" class="text-[11px] text-gray-400 mt-1">
+          Cobramos automáticamente cada cuota mensual a esta misma tarjeta.
+        </p>
       </div>
 
       <div class="flex flex-col gap-2 mt-1">
@@ -135,7 +146,9 @@ function onSubmit() {
       </div>
 
       <button type="submit" :disabled="!isValid" class="btn-primary w-full justify-center mt-2 disabled:opacity-40">
-        <IconLock :size="15" /> Pagar ${{ amount.toLocaleString('es-CO') }} {{ currency }}
+        <IconLock :size="15" />
+        Pagar ${{ Math.round(amount / form.installmentPlan).toLocaleString('es-CO') }} {{ currency }}
+        {{ form.installmentPlan > 1 ? '(cuota 1)' : '' }}
       </button>
 
       <p v-if="!acceptance" class="text-center text-xs text-gray-400">Cargando información de Wompi...</p>

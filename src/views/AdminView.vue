@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import {
   IconLayoutDashboard, IconUsers, IconCreditCard,
   IconCalendarEvent, IconBooks, IconEdit, IconTrash,
@@ -10,7 +10,7 @@ import {
   IconLogout, IconUser, IconStar,
   IconBrandInstagram, IconBrandYoutube, IconGripVertical,
   IconMenu2, IconHome, IconShoppingBag, IconFileTypePdf,
-  IconUpload, IconAlertTriangle,
+  IconUpload, IconAlertTriangle, IconCoins,
 } from '@tabler/icons-vue'
 import { useRouter } from 'vue-router'
 import { supabase } from '@/lib/supabase'
@@ -45,11 +45,20 @@ type Profile = {
   id: string; email: string | null; full_name: string | null
   role: string; created_at: string
 }
+type InstallmentRow = {
+  id: string; installment_number: number; due_date: string
+  amount_in_cents: number; status: string; attempt_count: number
+}
+type PaymentPlanRow = {
+  id: string; installments_count: number; status: string
+  installments: InstallmentRow[]
+}
 type SubRow = {
   id: string; status: string; starts_at: string; expires_at: string | null
   payment_reference: string | null; wompi_transaction_id: string | null
   profiles: { full_name: string | null; email: string | null } | null
   courses:  { title: string; price: number; currency: string } | null
+  payment_plans: PaymentPlanRow[] | null
 }
 type SessionRow = {
   id: string; starts_at: string; ends_at: string
@@ -76,6 +85,7 @@ const nav = [
   { id: 'dashboard',      label: 'Dashboard',        icon: IconLayoutDashboard },
   { id: 'users',          label: 'Usuarios',          icon: IconUsers },
   { id: 'subscriptions',  label: 'Suscripciones',     icon: IconCreditCard },
+  { id: 'payments',       label: 'Transacciones',     icon: IconCoins },
   { id: 'sessions',       label: 'Clases',            icon: IconCalendarEvent },
   { id: 'courses',        label: 'Cursos',            icon: IconBooks },
   { id: 'groupclasses',   label: 'Clases Grupales',   icon: IconDoor },
@@ -141,7 +151,9 @@ async function loadSubs() {
   if (!supabase) return
   subsLoading.value = true
   let q = supabase.from('subscriptions')
-    .select('*, profiles(full_name, email), courses(title, price, currency)')
+    .select(`*, profiles(full_name, email), courses(title, price, currency),
+      payment_plans(id, installments_count, status,
+        installments(id, installment_number, due_date, amount_in_cents, status, attempt_count))`)
     .order('created_at', { ascending: false })
   if (subsFilter.value !== 'all') q = q.eq('status', subsFilter.value)
   const { data } = await q
@@ -151,9 +163,135 @@ async function loadSubs() {
 
 async function toggleSubStatus(sub: SubRow) {
   if (!supabase) return
-  const next = sub.status === 'active' ? 'inactive' : 'active'
+  // 'inactive' nunca fue un valor válido de status (el check constraint no lo permite) —
+  // 'cancelled' es el equivalente real de "el admin desactivó manualmente esta suscripción".
+  const next = sub.status === 'active' ? 'cancelled' : 'active'
   await supabase.from('subscriptions').update({ status: next }).eq('id', sub.id)
   sub.status = next
+}
+
+// ── Plan de cuotas por suscripción ──────────────────────────────────────
+const installmentsModalSub = ref<SubRow | null>(null)
+
+const INSTALLMENT_STATUS_LABEL: Record<string, string> = {
+  pending: 'Pendiente', paid: 'Pagada', failed: 'Falló', overdue: 'Vencida',
+}
+const INSTALLMENT_STATUS_COLOR: Record<string, string> = {
+  pending: 'bg-gray-50 text-gray-500 border-gray-200',
+  paid:    'bg-emerald-50 text-brand-teal border-brand-mint/40',
+  failed:  'bg-amber-50 text-amber-600 border-amber-200',
+  overdue: 'bg-red-50 text-red-500 border-red-200',
+}
+
+function fmtDueDate(iso: string) {
+  const [y, m, d] = iso.split('-').map(Number)
+  return new Date(y, m - 1, d).toLocaleDateString('es-CO', { day: '2-digit', month: 'short', year: 'numeric' })
+}
+
+function planProgress(plan: PaymentPlanRow | null) {
+  if (!plan) return null
+  return {
+    paid: plan.installments.filter(i => i.status === 'paid').length,
+    total: plan.installments_count,
+    planStatus: plan.status,
+  }
+}
+
+function nextDueInstallment(plan: PaymentPlanRow | null) {
+  if (!plan) return null
+  return [...plan.installments]
+    .filter(i => i.status === 'pending' || i.status === 'failed')
+    .sort((a, b) => a.due_date.localeCompare(b.due_date))[0] ?? null
+}
+
+// ── Transacciones (cursos + materiales, todos los estados) ────────────────
+type MaterialPurchaseRow = {
+  id: string; status: string; purchased_at: string
+  payment_reference: string | null; wompi_transaction_id: string | null
+  profiles: { full_name: string | null; email: string | null } | null
+  materials: { title: string; price: number; currency: string } | null
+}
+
+type TransactionRow = {
+  id: string
+  kind: 'course' | 'material'
+  title: string
+  customer: string
+  amount: number
+  currency: string
+  status: string
+  date: string
+  paymentPlan: PaymentPlanRow | null
+  subRow: SubRow | null // para reabrir el modal de cuotas (solo cursos con plan)
+}
+
+const transactions        = ref<TransactionRow[]>([])
+const transactionsLoading = ref(false)
+const transactionsFilter  = ref<'all' | 'course' | 'material'>('all')
+
+const filteredTransactions = computed(() =>
+  transactionsFilter.value === 'all'
+    ? transactions.value
+    : transactions.value.filter(t => t.kind === transactionsFilter.value)
+)
+
+async function loadTransactions() {
+  if (!supabase) return
+  transactionsLoading.value = true
+  const [subsRes, materialsRes] = await Promise.all([
+    supabase.from('subscriptions')
+      .select(`*, profiles(full_name, email), courses(title, price, currency),
+        payment_plans(id, installments_count, status,
+          installments(id, installment_number, due_date, amount_in_cents, status, attempt_count))`)
+      .order('created_at', { ascending: false }),
+    supabase.from('material_purchases')
+      .select('*, profiles(full_name, email), materials(title, price, currency)')
+      .order('purchased_at', { ascending: false }),
+  ])
+
+  const courseRows: TransactionRow[] = ((subsRes.data ?? []) as unknown as SubRow[]).map(s => ({
+    id: s.id, kind: 'course',
+    title:    s.courses?.title ?? '—',
+    customer: s.profiles?.full_name || s.profiles?.email || '—',
+    amount:   s.courses?.price ?? 0,
+    currency: s.courses?.currency ?? 'COP',
+    status:   s.status,
+    date:     s.starts_at,
+    paymentPlan: s.payment_plans?.[0] ?? null,
+    subRow: s,
+  }))
+
+  const materialRows: TransactionRow[] = ((materialsRes.data ?? []) as unknown as MaterialPurchaseRow[]).map(m => ({
+    id: m.id, kind: 'material',
+    title:    m.materials?.title ?? '—',
+    customer: m.profiles?.full_name || m.profiles?.email || '—',
+    amount:   m.materials?.price ?? 0,
+    currency: m.materials?.currency ?? 'COP',
+    status:   m.status,
+    date:     m.purchased_at,
+    paymentPlan: null,
+    subRow: null,
+  }))
+
+  transactions.value = [...courseRows, ...materialRows].sort((a, b) => b.date.localeCompare(a.date))
+  transactionsLoading.value = false
+}
+
+const TX_STATUS_LABEL: Record<string, string> = {
+  pending: 'Pendiente', active: 'Activa', completed: 'Completada',
+  expired: 'Vencida', cancelled: 'Cancelada', declined: 'Rechazada',
+  error: 'Error', defaulted: 'En mora', refunded: 'Reembolsada',
+}
+const TX_STATUS_COLOR: Record<string, string> = {
+  pending:   'bg-gray-50 text-gray-500 border-gray-200',
+  active:    'bg-emerald-50 text-brand-teal border-brand-mint/40',
+  completed: 'bg-emerald-50 text-brand-teal border-brand-mint/40',
+  expired:   'bg-gray-50 text-gray-400 border-gray-200',
+  cancelled: 'bg-gray-50 text-gray-400 border-gray-200',
+  declined:  'bg-red-50 text-red-500 border-red-200',
+  error:     'bg-red-50 text-red-500 border-red-200',
+  defaulted: 'bg-red-50 text-red-500 border-red-200',
+  refunded:  'bg-amber-50 text-amber-600 border-amber-200',
 }
 
 // ── Sessions ─────────────────────────────────────────────────────────────
@@ -823,6 +961,7 @@ async function switchSection(id: string) {
   if (id === 'dashboard')     { await loadStats() }
   if (id === 'users')         { await loadUsers() }
   if (id === 'subscriptions') { await loadSubs() }
+  if (id === 'payments')      { await loadTransactions() }
   if (id === 'sessions')      { await Promise.all([loadSessions(), loadCourses()]) }
   if (id === 'courses')       { await loadCoursesAdmin() }
   if (id === 'groupclasses')  { await Promise.all([loadGroupClasses(), loadCourses()]) }
@@ -936,7 +1075,7 @@ onMounted(() => switchSection('dashboard'))
 
         <!-- Gestión -->
         <div class="text-[10px] font-bold uppercase tracking-[2px] text-gray-300 px-3 pt-4 pb-1.5">Gestión</div>
-        <button v-for="item in nav.filter(n => ['users','subscriptions','sessions'].includes(n.id))" :key="item.id"
+        <button v-for="item in nav.filter(n => ['users','subscriptions','payments','sessions'].includes(n.id))" :key="item.id"
                 class="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm transition-all duration-150 text-left w-full group"
                 :class="activeSection === item.id ? 'bg-gradient-to-r from-emerald-50 to-transparent text-gray-900 font-medium' : 'text-gray-500 hover:bg-gray-50 hover:text-gray-800'"
                 @click="() => { switchSection(item.id); closeDrawer() }">
@@ -1011,7 +1150,7 @@ onMounted(() => switchSection('dashboard'))
         <div class="text-[10px] font-bold uppercase tracking-[2px] text-gray-300 px-3 pt-4 pb-1.5">
           Gestión
         </div>
-        <button v-for="item in nav.filter(n => ['users','subscriptions','sessions'].includes(n.id))"
+        <button v-for="item in nav.filter(n => ['users','subscriptions','payments','sessions'].includes(n.id))"
                 :key="item.id"
                 class="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm transition-all duration-150 text-left w-full group"
                 :class="activeSection === item.id
@@ -1228,7 +1367,7 @@ onMounted(() => switchSection('dashboard'))
                           class="text-xs border border-gray-200 rounded-lg px-2 py-1.5 outline-none">
                     <option value="all">Todas</option>
                     <option value="active">Activas</option>
-                    <option value="inactive">Inactivas</option>
+                    <option value="cancelled">Canceladas</option>
                   </select>
                   <button @click="loadSubs" class="text-gray-400 hover:text-brand-teal transition-colors">
                     <IconRefresh :size="16" />
@@ -1249,6 +1388,11 @@ onMounted(() => switchSection('dashboard'))
                   </div>
                   <div class="text-xs text-gray-400 hidden md:block">{{ fmtCOP(s.courses?.price ?? 0) }}</div>
                   <div class="text-xs text-gray-300 hidden lg:block">{{ fmtDate(s.starts_at) }}</div>
+                  <button v-if="planProgress(s.payment_plans?.[0] ?? null)" @click="installmentsModalSub = s"
+                          class="text-xs font-semibold px-2.5 py-0.5 rounded-full border transition-colors cursor-pointer
+                                 bg-gray-50 text-gray-500 border-gray-200 hover:border-brand-mint/40 hover:text-brand-teal">
+                    {{ planProgress(s.payment_plans?.[0] ?? null)!.paid }}/{{ planProgress(s.payment_plans?.[0] ?? null)!.total }} pagadas
+                  </button>
                   <button @click="toggleSubStatus(s)"
                           :class="['text-xs font-semibold px-2.5 py-0.5 rounded-full border transition-colors cursor-pointer',
                             s.status === 'active' ? 'bg-emerald-50 text-brand-teal border-brand-mint/40 hover:bg-red-50 hover:text-red-500 hover:border-red-200'
@@ -1259,6 +1403,102 @@ onMounted(() => switchSection('dashboard'))
               </div>
             </div>
           </template>
+
+          <!-- ── TRANSACCIONES ─────────────────────────────────────────────── -->
+          <template v-if="activeSection === 'payments'">
+            <div>
+              <h2 class="font-display text-xl font-light text-gray-900">
+                <strong class="font-semibold">Transacciones</strong>
+              </h2>
+              <p class="text-xs text-gray-400 mt-0.5">
+                Todos los cobros — cursos y materiales, de contado o a cuotas.
+              </p>
+            </div>
+            <div class="card overflow-hidden">
+              <div class="flex items-center justify-between px-6 py-4 border-b border-gray-50">
+                <div class="flex items-center gap-2 text-sm font-semibold text-gray-900">
+                  <IconCoins :size="17" class="text-brand-mint" /> Transacciones
+                </div>
+                <div class="flex items-center gap-2">
+                  <select v-model="transactionsFilter"
+                          class="text-xs border border-gray-200 rounded-lg px-2 py-1.5 outline-none">
+                    <option value="all">Todas</option>
+                    <option value="course">Cursos</option>
+                    <option value="material">Materiales</option>
+                  </select>
+                  <button @click="loadTransactions" class="text-gray-400 hover:text-brand-teal transition-colors">
+                    <IconRefresh :size="16" />
+                  </button>
+                </div>
+              </div>
+
+              <div v-if="transactionsLoading" class="p-8 text-center text-sm text-gray-400">Cargando...</div>
+              <div v-else-if="filteredTransactions.length === 0" class="p-8 text-center text-sm text-gray-400">
+                Sin resultados.
+              </div>
+
+              <div v-else class="divide-y divide-gray-50">
+                <div v-for="t in filteredTransactions" :key="`${t.kind}-${t.id}`"
+                     class="flex items-center gap-4 px-6 py-3.5">
+                  <span class="text-[10px] font-semibold uppercase tracking-wide px-2 py-0.5 rounded-full flex-shrink-0"
+                        :class="t.kind === 'course' ? 'bg-brand-mint/10 text-brand-teal' : 'bg-gray-100 text-gray-500'">
+                    {{ t.kind === 'course' ? 'Curso' : 'Material' }}
+                  </span>
+                  <div class="flex-1 min-w-0">
+                    <div class="text-sm font-medium text-gray-900 truncate">{{ t.customer }}</div>
+                    <div class="text-xs text-gray-400 truncate">{{ t.title }}</div>
+                  </div>
+                  <div class="text-xs text-gray-400 hidden md:block">{{ fmtCOP(t.amount) }}</div>
+                  <div class="text-xs text-gray-300 hidden lg:block">{{ fmtDate(t.date) }}</div>
+                  <div v-if="t.paymentPlan" class="text-xs text-gray-500 hidden sm:block">
+                    {{ planProgress(t.paymentPlan)!.paid }}/{{ planProgress(t.paymentPlan)!.total }} cuotas
+                    <template v-if="nextDueInstallment(t.paymentPlan)">
+                      · próx. {{ fmtDueDate(nextDueInstallment(t.paymentPlan)!.due_date) }}
+                    </template>
+                  </div>
+                  <span :class="['text-xs font-semibold px-2.5 py-0.5 rounded-full border flex-shrink-0',
+                                 TX_STATUS_COLOR[t.status] ?? 'bg-gray-50 text-gray-400 border-gray-200']">
+                    {{ TX_STATUS_LABEL[t.status] ?? t.status }}
+                  </span>
+                  <button v-if="t.paymentPlan && t.subRow" @click="installmentsModalSub = t.subRow"
+                          class="text-xs font-medium text-brand-teal hover:underline flex-shrink-0">
+                    Ver cuotas
+                  </button>
+                </div>
+              </div>
+            </div>
+          </template>
+
+          <!-- Modal de detalle del plan de cuotas (compartido por Suscripciones y Transacciones) -->
+          <div v-if="installmentsModalSub"
+               class="fixed inset-0 bg-black/30 backdrop-blur-sm z-50 flex items-center justify-center px-4"
+               @click.self="installmentsModalSub = null">
+            <div class="bg-white rounded-2xl shadow-xl w-full max-w-md p-6">
+              <h3 class="font-display text-lg font-light text-gray-900 mb-1">Plan de cuotas</h3>
+              <p class="text-sm text-gray-400 mb-5">
+                {{ installmentsModalSub.profiles?.full_name || installmentsModalSub.profiles?.email }} ·
+                {{ installmentsModalSub.courses?.title }}
+              </p>
+              <div class="flex flex-col gap-2 max-h-96 overflow-y-auto">
+                <div v-for="i in installmentsModalSub.payment_plans?.[0]?.installments ?? []" :key="i.id"
+                     class="flex items-center justify-between gap-3 rounded-xl border border-gray-100 px-3.5 py-2.5">
+                  <div>
+                    <div class="text-sm font-medium text-gray-800">Cuota {{ i.installment_number }}</div>
+                    <div class="text-xs text-gray-400">
+                      {{ fmtDueDate(i.due_date) }} · {{ fmtCOP(i.amount_in_cents / 100) }}
+                      <span v-if="i.attempt_count > 0"> · {{ i.attempt_count }} intento{{ i.attempt_count === 1 ? '' : 's' }}</span>
+                    </div>
+                  </div>
+                  <span :class="['text-xs font-semibold px-2.5 py-0.5 rounded-full border flex-shrink-0', INSTALLMENT_STATUS_COLOR[i.status]]">
+                    {{ INSTALLMENT_STATUS_LABEL[i.status] ?? i.status }}
+                  </span>
+                </div>
+              </div>
+              <button @click="installmentsModalSub = null" class="btn-ghost text-sm px-4 mt-5 w-full justify-center">
+                Cerrar
+              </button>
+            </div>
+          </div>
 
           <!-- ── CLASES ─────────────────────────────────────────────────── -->
           <template v-if="activeSection === 'sessions'">

@@ -136,6 +136,7 @@ function onSubmit(card: CardFields) {
               :error="error"
               :acceptance="acceptance"
               :three-ds="threeDs"
+              :allow-installment-plan="true"
               @submit="onSubmit"
               @retry="reset"
             />

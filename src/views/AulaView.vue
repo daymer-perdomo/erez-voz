@@ -10,7 +10,7 @@ import {
   IconPlayerStop, IconPlayerPlay, IconPlayerPause, IconLogout, IconArrowRight, IconArrowLeft,
   IconLock, IconLoader2, IconCamera, IconDeviceFloppy,
   IconKey, IconEye, IconEyeOff, IconCreditCard, IconDoor,
-  IconMenu2, IconX, IconHome,
+  IconMenu2, IconX, IconHome, IconAlertTriangle,
 } from '@tabler/icons-vue'
 import AppBadge from '@/components/ui/AppBadge.vue'
 import AppLogo from '@/components/ui/AppLogo.vue'
@@ -126,6 +126,99 @@ const { joinClassChannels, updateRecordingState, isLive, presenceByClass } = use
 type MyGroupClass = { id: string; title: string; slug: string; description: string | null }
 const myGroupClasses = ref<MyGroupClass[]>([])
 
+type StudentInstallment = { installment_number: number; due_date: string; amount_in_cents: number; status: string }
+type StudentPlanInfo = {
+  total: number; paid: number; nextDue: StudentInstallment | null; hasIssue: boolean
+  installments: StudentInstallment[]
+}
+
+const paymentPlans = ref<Record<string, StudentPlanInfo>>({})
+
+async function loadPaymentPlans() {
+  if (!supabase || subs.active.length === 0) return
+  const { data } = await supabase
+    .from('payment_plans')
+    .select('subscription_id, installments_count, installments(installment_number, due_date, amount_in_cents, status)')
+    .in('subscription_id', subs.active.map(s => s.id))
+
+  const map: Record<string, StudentPlanInfo> = {}
+  for (const plan of (data ?? []) as any[]) {
+    const installments = (plan.installments ?? []) as StudentInstallment[]
+    const pending = installments
+      .filter(i => i.status === 'pending' || i.status === 'failed')
+      .sort((a, b) => a.due_date.localeCompare(b.due_date))
+    map[plan.subscription_id as string] = {
+      total:    plan.installments_count as number,
+      paid:     installments.filter(i => i.status === 'paid').length,
+      nextDue:  pending[0] ?? null,
+      hasIssue: installments.some(i => i.status === 'failed' || i.status === 'overdue'),
+      installments: [...installments].sort((a, b) => a.installment_number - b.installment_number),
+    }
+  }
+  paymentPlans.value = map
+}
+
+function fmtDueDate(iso: string) {
+  const [y, m, d] = iso.split('-').map(Number)
+  return new Date(y, m - 1, d).toLocaleDateString('es-CO', { day: '2-digit', month: 'short', year: 'numeric' })
+}
+
+// ── Mis pagos: historial de compras (cursos + materiales) ──────────────────
+type StudentTransaction = { id: string; kind: 'course' | 'material'; title: string; amount: number; status: string; date: string }
+
+const studentTransactions        = ref<StudentTransaction[]>([])
+const studentTransactionsLoading = ref(false)
+
+const TX_STATUS_LABEL: Record<string, string> = {
+  pending: 'Pendiente', active: 'Activa', completed: 'Completada',
+  expired: 'Vencida', cancelled: 'Cancelada', declined: 'Rechazada',
+  error: 'Error', defaulted: 'En mora', refunded: 'Reembolsada',
+}
+const TX_STATUS_COLOR: Record<string, string> = {
+  pending:   'bg-gray-50 text-gray-500 border-gray-200',
+  active:    'bg-emerald-50 text-brand-teal border-brand-mint/40',
+  completed: 'bg-emerald-50 text-brand-teal border-brand-mint/40',
+  expired:   'bg-gray-50 text-gray-400 border-gray-200',
+  cancelled: 'bg-gray-50 text-gray-400 border-gray-200',
+  declined:  'bg-red-50 text-red-500 border-red-200',
+  error:     'bg-red-50 text-red-500 border-red-200',
+  defaulted: 'bg-red-50 text-red-500 border-red-200',
+  refunded:  'bg-amber-50 text-amber-600 border-amber-200',
+}
+
+const pendingInstallments = computed(() =>
+  Object.values(paymentPlans.value)
+    .flatMap(p => p.installments.filter(i => i.status === 'pending' || i.status === 'failed'))
+    .sort((a, b) => a.due_date.localeCompare(b.due_date)),
+)
+
+async function loadStudentTransactions(userId: string) {
+  if (!supabase) return
+  studentTransactionsLoading.value = true
+  const [subsRes, materialsRes] = await Promise.all([
+    supabase.from('subscriptions')
+      .select('id, status, starts_at, courses(title, price)')
+      .eq('user_id', userId).order('created_at', { ascending: false }),
+    supabase.from('material_purchases')
+      .select('id, status, purchased_at, materials(title, price)')
+      .eq('user_id', userId).order('purchased_at', { ascending: false }),
+  ])
+
+  const courseTx: StudentTransaction[] = ((subsRes.data ?? []) as any[]).map(s => ({
+    id: s.id, kind: 'course' as const,
+    title: s.courses?.title ?? '—', amount: s.courses?.price ?? 0,
+    status: s.status, date: s.starts_at,
+  }))
+  const materialTx: StudentTransaction[] = ((materialsRes.data ?? []) as any[]).map(m => ({
+    id: m.id, kind: 'material' as const,
+    title: m.materials?.title ?? '—', amount: m.materials?.price ?? 0,
+    status: m.status, date: m.purchased_at,
+  }))
+
+  studentTransactions.value = [...courseTx, ...materialTx].sort((a, b) => b.date.localeCompare(a.date))
+  studentTransactionsLoading.value = false
+}
+
 async function loadData(userId: string) {
   await Promise.all([
     subs.fetchSubscriptions(userId),
@@ -133,6 +226,8 @@ async function loadData(userId: string) {
   ])
   subsInitialized.value = true
   await loadCourseSchedules()
+  await loadPaymentPlans()
+  await loadStudentTransactions(userId)
 
   if (!supabase) return
 
@@ -306,6 +401,7 @@ const nav: NavItem[] = [
   { id: 'recordings', label: 'Grabaciones',        icon: IconFileMusic },
   { id: 'progress',   label: 'Mi progreso',        icon: IconChartLine },
   'Cuenta',
+  { id: 'payments',   label: 'Mis pagos',          icon: IconCreditCard },
   { id: 'settings',   label: 'Configuración',      icon: IconSettings },
 ]
 
@@ -1489,6 +1585,72 @@ const liveClasses = computed(() => myGroupClasses.value.filter(gc => isLive(gc.i
             </div>
           </template>
 
+          <!-- ── MIS PAGOS ──────────────────────────────────────────────── -->
+          <template v-if="activeSection === 'payments'">
+            <div>
+              <h2 class="font-display text-xl font-light text-gray-900">
+                <strong class="font-semibold">Mis</strong> pagos
+              </h2>
+              <p class="text-xs text-gray-400 mt-0.5">Historial de compras y cuotas pendientes.</p>
+            </div>
+
+            <!-- Cuotas pendientes -->
+            <div class="card p-6 flex flex-col gap-4">
+              <div class="flex items-center gap-2 text-sm font-semibold text-gray-900">
+                <IconClock :size="18" class="text-brand-mint" />
+                Próximas cuotas
+              </div>
+              <div v-if="pendingInstallments.length === 0" class="text-sm text-gray-400 py-2">
+                No tienes cuotas pendientes.
+              </div>
+              <div v-else class="flex flex-col gap-2">
+                <div v-for="i in pendingInstallments" :key="`${i.installment_number}-${i.due_date}`"
+                     class="flex items-center justify-between gap-3 p-3.5 rounded-xl border"
+                     :class="i.status === 'failed' ? 'border-amber-200 bg-amber-50/40' : 'border-gray-100'">
+                  <div class="flex items-center gap-2 text-sm">
+                    <IconAlertTriangle v-if="i.status === 'failed'" :size="14" class="text-amber-500 flex-shrink-0" />
+                    <span class="text-gray-700">Cuota {{ i.installment_number }} · {{ fmtDueDate(i.due_date) }}</span>
+                  </div>
+                  <span class="text-sm font-medium text-gray-900">
+                    ${{ Math.round(i.amount_in_cents / 100).toLocaleString('es-CO') }}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Historial de compras -->
+            <div class="card p-6 flex flex-col gap-4">
+              <div class="flex items-center gap-2 text-sm font-semibold text-gray-900">
+                <IconCreditCard :size="18" class="text-brand-mint" />
+                Historial de compras
+              </div>
+              <div v-if="studentTransactionsLoading" class="text-sm text-gray-400">Cargando...</div>
+              <div v-else-if="studentTransactions.length === 0" class="text-sm text-gray-400 py-2">
+                Todavía no tienes compras.
+              </div>
+              <div v-else class="flex flex-col gap-2">
+                <div v-for="t in studentTransactions" :key="`${t.kind}-${t.id}`"
+                     class="flex items-center gap-3 p-3.5 rounded-xl border border-gray-100">
+                  <span class="text-[10px] font-semibold uppercase tracking-wide px-2 py-0.5 rounded-full flex-shrink-0"
+                        :class="t.kind === 'course' ? 'bg-brand-mint/10 text-brand-teal' : 'bg-gray-100 text-gray-500'">
+                    {{ t.kind === 'course' ? 'Curso' : 'Material' }}
+                  </span>
+                  <div class="flex-1 min-w-0">
+                    <div class="text-sm font-medium text-gray-800 truncate">{{ t.title }}</div>
+                    <div class="text-xs text-gray-400">
+                      {{ new Date(t.date).toLocaleDateString('es-CO', { day: '2-digit', month: 'short', year: 'numeric' }) }}
+                      · ${{ t.amount.toLocaleString('es-CO') }}
+                    </div>
+                  </div>
+                  <span :class="['text-xs font-semibold px-2.5 py-0.5 rounded-full border flex-shrink-0',
+                                 TX_STATUS_COLOR[t.status] ?? 'bg-gray-50 text-gray-400 border-gray-200']">
+                    {{ TX_STATUS_LABEL[t.status] ?? t.status }}
+                  </span>
+                </div>
+              </div>
+            </div>
+          </template>
+
           <!-- ── CONFIGURACIÓN ──────────────────────────────────────────── -->
           <template v-if="activeSection === 'settings'">
             <div>
@@ -1579,23 +1741,42 @@ const liveClasses = computed(() => myGroupClasses.value.filter(gc => isLive(gc.i
 
               <div v-else class="flex flex-col gap-3">
                 <div v-for="sub in subs.active" :key="sub.id"
-                     class="flex items-center gap-4 p-4 rounded-xl border border-emerald-100
+                     class="flex flex-col gap-2 p-4 rounded-xl border border-emerald-100
                             bg-emerald-50/30">
-                  <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-brand-mint to-brand-teal
-                              flex items-center justify-center flex-shrink-0">
-                    <IconMusic :size="16" class="text-white" />
-                  </div>
-                  <div class="flex-1 min-w-0">
-                    <div class="text-sm font-semibold text-gray-900 truncate">
-                      {{ courseStore.courses.find(c => c.id === sub.course_id)?.title ?? 'Curso' }}
+                  <div class="flex items-center gap-4">
+                    <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-brand-mint to-brand-teal
+                                flex items-center justify-center flex-shrink-0">
+                      <IconMusic :size="16" class="text-white" />
                     </div>
-                    <div class="text-xs text-gray-400 mt-0.5">
-                      Desde {{ new Date(sub.starts_at).toLocaleDateString('es-CO', { day:'2-digit', month:'short', year:'numeric' }) }}
-                      · Vence {{ sub.expires_at ? new Date(sub.expires_at).toLocaleDateString('es-CO', { day:'2-digit', month:'short', year:'numeric' }) : '—' }}
+                    <div class="flex-1 min-w-0">
+                      <div class="text-sm font-semibold text-gray-900 truncate">
+                        {{ courseStore.courses.find(c => c.id === sub.course_id)?.title ?? 'Curso' }}
+                      </div>
+                      <div class="text-xs text-gray-400 mt-0.5">
+                        Desde {{ new Date(sub.starts_at).toLocaleDateString('es-CO', { day:'2-digit', month:'short', year:'numeric' }) }}
+                        <template v-if="!paymentPlans[sub.id]">
+                          · Vence {{ sub.expires_at ? new Date(sub.expires_at).toLocaleDateString('es-CO', { day:'2-digit', month:'short', year:'numeric' }) : '—' }}
+                        </template>
+                      </div>
                     </div>
+                    <span class="text-xs font-semibold text-emerald-600 bg-emerald-100
+                                 px-2.5 py-1 rounded-full flex-shrink-0">Activa</span>
                   </div>
-                  <span class="text-xs font-semibold text-emerald-600 bg-emerald-100
-                               px-2.5 py-1 rounded-full flex-shrink-0">Activa</span>
+
+                  <!-- Plan de cuotas propio, si el curso se pagó a cuotas -->
+                  <div v-if="paymentPlans[sub.id]"
+                       class="flex items-center justify-between gap-2 text-xs pl-[52px] pt-2 border-t border-emerald-100/60">
+                    <span class="text-gray-500">
+                      {{ paymentPlans[sub.id].paid }}/{{ paymentPlans[sub.id].total }} cuotas pagadas
+                    </span>
+                    <span v-if="paymentPlans[sub.id].nextDue"
+                          :class="paymentPlans[sub.id].hasIssue ? 'text-amber-600 font-medium flex items-center gap-1' : 'text-gray-400'">
+                      <IconAlertTriangle v-if="paymentPlans[sub.id].hasIssue" :size="12" />
+                      Próxima cuota: {{ fmtDueDate(paymentPlans[sub.id].nextDue!.due_date) }} ·
+                      ${{ Math.round(paymentPlans[sub.id].nextDue!.amount_in_cents / 100).toLocaleString('es-CO') }}
+                    </span>
+                    <span v-else class="text-gray-400">Plan completado</span>
+                  </div>
                 </div>
               </div>
             </div>
