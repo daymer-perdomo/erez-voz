@@ -33,6 +33,57 @@ function addMonths(date: Date, months: number): string {
   return d.toISOString().slice(0, 10)
 }
 
+const DUPLICATE_SUBSCRIPTION_MESSAGE = 'Ya tienes un pago activo o en proceso para este curso.'
+const PENDING_RETRY_WINDOW_MS = 15 * 60 * 1000 // una fila 'pending' más vieja que esto se considera abandonada
+
+// Un mismo usuario no puede tener dos suscripciones activas o en proceso para el mismo
+// curso a la vez — hay además un índice único parcial en la base (defensa contra la carrera
+// de un doble clic simultáneo); esto solo da un mensaje amigable en el caso común.
+async function assertNoActiveOrPendingSubscription(admin: ReturnType<typeof createClient>, userId: string, courseId: string) {
+  const { data: existing } = await admin
+    .from('subscriptions')
+    .select('id, status, created_at')
+    .eq('user_id', userId)
+    .eq('course_id', courseId)
+    .in('status', ['active', 'pending'])
+    .order('created_at', { ascending: false })
+    .limit(1)
+    .maybeSingle()
+
+  if (!existing) return
+
+  if (existing.status === 'active') throw new Error(DUPLICATE_SUBSCRIPTION_MESSAGE)
+
+  const ageMs = Date.now() - new Date(existing.created_at).getTime()
+  if (ageMs < PENDING_RETRY_WINDOW_MS) {
+    throw new Error('Ya tienes un pago en proceso para este curso — espera unos minutos e intenta de nuevo.')
+  }
+
+  // El intento anterior parece abandonado (más de 15 minutos sin resolver, el webhook
+  // nunca llegó) — lo cerramos para no dejarlo huérfano y permitir un intento nuevo.
+  await admin.from('subscriptions').update({ status: 'error' }).eq('id', existing.id)
+}
+
+const DUPLICATE_MATERIAL_MESSAGE = 'Ya compraste este material.'
+
+// Un material con status 'completed' no debe poder revertirse a 'pending' por un reintento
+// de cobro — el upsert de abajo sobrescribiría el status y el acceso al archivo (ligado a
+// status='completed' vía owns_material()/RLS) se revocaría de inmediato.
+async function assertMaterialNotAlreadyOwned(admin: ReturnType<typeof createClient>, userId: string, materialId: string) {
+  const { data: existing } = await admin
+    .from('material_purchases')
+    .select('status')
+    .eq('user_id', userId)
+    .eq('material_id', materialId)
+    .maybeSingle()
+
+  if (existing?.status === 'completed') throw new Error(DUPLICATE_MATERIAL_MESSAGE)
+}
+
+function isDuplicateKeyError(e: unknown): boolean {
+  return !!e && typeof e === 'object' && 'code' in e && (e as { code?: string }).code === '23505'
+}
+
 async function wompiRequest(path: string, body: Record<string, unknown>) {
   const res  = await fetch(`${WOMPI_API_BASE}${path}`, {
     method: 'POST',
@@ -107,6 +158,9 @@ Deno.serve(async (req) => {
     const totalAmountInCents = Math.round(Number(item.price) * 100)
     const currency           = item.currency
 
+    if (type === 'course') await assertNoActiveOrPendingSubscription(admin, user.id, itemId)
+    else await assertMaterialNotAlreadyOwned(admin, user.id, itemId)
+
     // ── Camino simple: pago único (materiales, o curso sin cuotas) ──────────────────────
     if (installmentPlanNum === 1) {
       const reference = `${type}-${itemId}-${crypto.randomUUID()}`
@@ -117,7 +171,8 @@ Deno.serve(async (req) => {
           .insert({ user_id: user.id, course_id: itemId, status: 'pending', payment_reference: reference })
           .select('id')
           .single()
-        if (insertError || !sub) throw new Error(insertError?.message ?? 'No se pudo iniciar la suscripción')
+        if (insertError) throw new Error(isDuplicateKeyError(insertError) ? DUPLICATE_SUBSCRIPTION_MESSAGE : insertError.message)
+        if (!sub) throw new Error('No se pudo iniciar la suscripción')
         oneTimeSubscriptionId = sub.id
       } else {
         // material_purchases tiene una constraint única (user_id, material_id): un reintento
@@ -160,7 +215,8 @@ Deno.serve(async (req) => {
       .insert({ user_id: user.id, course_id: itemId, status: 'pending', payment_reference: null })
       .select('id')
       .single()
-    if (subError || !subscription) throw new Error(subError?.message ?? 'No se pudo iniciar la suscripción')
+    if (subError) throw new Error(isDuplicateKeyError(subError) ? DUPLICATE_SUBSCRIPTION_MESSAGE : subError.message)
+    if (!subscription) throw new Error('No se pudo iniciar la suscripción')
 
     // Los tokens de aceptación solo se piden una vez, al crear la fuente de pago — las
     // cuotas siguientes (cobradas por el cron) reutilizan la fuente sin volver a pedirlos.

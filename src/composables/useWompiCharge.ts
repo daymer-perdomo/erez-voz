@@ -42,7 +42,7 @@ interface ChargeResponse {
   error?: string
 }
 
-const WOMPI_API_BASE = 'https://sandbox.wompi.co/v1'
+const WOMPI_API_BASE = (import.meta.env.VITE_WOMPI_API_BASE as string | undefined) ?? 'https://sandbox.wompi.co/v1'
 
 // Wompi 3D Secure es long-polling, no redirect: mientras el challenge está en curso, la
 // transacción queda PENDING y hay que consultar GET /transactions/{id} (con la llave pública)
