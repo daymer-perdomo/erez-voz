@@ -1,45 +1,74 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter, RouterLink } from 'vue-router'
-import { IconArrowLeft, IconLock, IconFlask, IconCheck, IconLoader2 } from '@tabler/icons-vue'
+import { IconArrowLeft, IconLock, IconCalendarOff } from '@tabler/icons-vue'
 import { useCoursesStore } from '@/stores/courses'
-import { useSubscriptionsStore } from '@/stores/subscriptions'
-import { useAuthStore } from '@/stores/auth'
+import { useWompiCharge, type CardFields } from '@/composables/useWompiCharge'
+import WompiCardForm from '@/components/ui/WompiCardForm.vue'
+import { supabase } from '@/lib/supabase'
+import ScheduleCalendar from '@/components/ui/ScheduleCalendar.vue'
+import type { Database } from '@/types/database'
+
+type Schedule = Database['public']['Tables']['course_schedules']['Row']
 
 const route  = useRoute()
 const router = useRouter()
 const store  = useCoursesStore()
-const subs   = useSubscriptionsStore()
-const auth   = useAuthStore()
 
-const course    = computed(() => store.getCourse(route.params.id as string))
-const simulating = ref(false)
-const done       = ref(false)
+const course = computed(() => store.getCourse(route.params.id as string))
+const { status, error, threeDs, acceptance, fetchAcceptanceTokens, charge, reset } = useWompiCharge('course')
 
-async function simulatePay() {
-  if (!auth.user || !course.value) return
-  simulating.value = true
+const schedules         = ref<Schedule[]>([])
+const schedulesLoading  = ref(true)
+const hasSchedule       = computed(() => schedules.value.length > 0)
+const scheduleConfirmed = ref(false)
+const canPay            = computed(() => hasSchedule.value && scheduleConfirmed.value)
 
-  // Create subscription directly as active (test mode)
-  await subs.createSubscription(auth.user.id, course.value.id, 'TEST-' + Date.now())
+async function loadSchedules(courseId: string) {
+  if (!supabase) { schedulesLoading.value = false; return }
+  schedulesLoading.value  = true
+  scheduleConfirmed.value = false
+  const { data } = await supabase.from('course_schedules').select('*').eq('course_id', courseId)
+  schedules.value        = data ?? []
+  schedulesLoading.value = false
+}
 
-  simulating.value = false
-  done.value       = true
+watch(() => route.params.id, (id) => { if (id) loadSchedules(id as string) }, { immediate: true })
 
-  const returnTo = route.query.returnTo as string | undefined
-  setTimeout(() => router.push(returnTo ?? '/aula'), 1800)
+// Support landing here directly (bookmarked/shared link, page refresh),
+// not only via navigation from a page that already populated the store.
+onMounted(() => {
+  if (store.courses.length === 0) store.fetchCourses()
+  fetchAcceptanceTokens()
+})
+
+watch(status, (value) => {
+  if (value === 'approved') {
+    const returnTo = route.query.returnTo as string | undefined
+    setTimeout(() => router.push(returnTo ?? '/aula'), 1800)
+  }
+})
+
+function onSubmit(card: CardFields) {
+  if (course.value && canPay.value) charge(course.value.id, card)
 }
 </script>
 
 <template>
   <div class="min-h-screen bg-gray-50 py-12 px-6">
-    <div class="max-w-md mx-auto">
+    <div :class="course && !schedulesLoading && hasSchedule ? 'max-w-5xl' : 'max-w-md'" class="mx-auto">
       <RouterLink to="/cursos" class="inline-flex items-center gap-1.5 text-sm text-gray-400
                                       hover:text-brand-teal transition-colors mb-8">
         <IconArrowLeft :size="16" /> Volver
       </RouterLink>
 
-      <div v-if="course" class="card p-8">
+      <div v-if="!course" class="text-center text-gray-400 py-20">Curso no encontrado.</div>
+
+      <!-- Cargando horario -->
+      <div v-else-if="schedulesLoading" class="card p-8 text-center text-sm text-gray-400">Cargando...</div>
+
+      <!-- Sin horario configurado: no se permite pagar -->
+      <div v-else-if="!hasSchedule" class="card p-8">
         <div class="flex items-center gap-1.5 text-xs font-medium tracking-[2px] uppercase
                     text-brand-mint mb-5">
           <IconLock :size="13" /> Pago seguro
@@ -52,37 +81,72 @@ async function simulatePay() {
             <div class="text-sm font-medium text-gray-800">{{ course.title }}</div>
             <div class="text-xs text-gray-400 mt-0.5">Suscripción mensual</div>
           </div>
-          <div class="font-display text-2xl font-light text-gray-900">${{ course.price }}</div>
+          <div class="font-display text-2xl font-light text-gray-900">${{ course.price.toLocaleString('es-CO') }}</div>
         </div>
 
-        <!-- PayPal button placeholder -->
-        <div class="bg-[#ffc439] hover:bg-[#f0b830] transition-colors rounded-xl py-4 px-6
-                    flex items-center justify-center gap-3 cursor-pointer font-bold text-[#003087]">
-          <span class="text-xl">Pay</span><span class="text-xl font-light">Pal</span>
-          <span class="text-sm">— Pagar ${{ course.price }} USD</span>
+        <div class="border border-dashed border-amber-300 rounded-xl p-5
+                    bg-amber-50/50 text-center flex flex-col items-center gap-2">
+          <IconCalendarOff :size="22" class="text-amber-500" />
+          <p class="text-sm font-medium text-amber-700">Este curso todavía no tiene horario de clases asignado.</p>
+          <p class="text-xs text-amber-600/80">No puedes completar la compra hasta que definamos los días y horas de las clases. Vuelve pronto.</p>
+          <RouterLink to="/cursos" class="text-xs font-medium text-brand-teal hover:underline mt-1">
+            Ver otros cursos
+          </RouterLink>
         </div>
-        <p class="text-center text-xs text-gray-400 mt-4 flex items-center justify-center gap-1">
-          <IconLock :size="12" /> Pago procesado de forma segura por PayPal
-        </p>
+      </div>
 
-        <!-- Test mode -->
-        <div class="mt-6 border border-dashed border-amber-300 rounded-xl p-4 bg-amber-50/50">
-          <div class="flex items-center gap-1.5 text-xs font-semibold text-amber-600 mb-3">
-            <IconFlask :size="13" /> Modo pruebas
+      <!-- Horario disponible: resumen + calendario a la izquierda, confirmación y pago a la derecha -->
+      <div v-else class="grid lg:grid-cols-[1fr_380px] gap-6 items-start">
+        <div class="card p-8">
+          <div class="flex items-center gap-1.5 text-xs font-medium tracking-[2px] uppercase
+                      text-brand-mint mb-5">
+            <IconLock :size="13" /> Pago seguro
+          </div>
+          <h1 class="font-display font-light text-2xl text-gray-900 mb-1">Confirmar suscripción</h1>
+          <p class="text-sm text-gray-400 mb-7">
+            Revisa el calendario de clases y confirma que estás de acuerdo antes de pagar.
+          </p>
+
+          <div class="bg-gray-50 rounded-xl p-4 mb-7 flex justify-between items-center">
+            <div>
+              <div class="text-sm font-medium text-gray-800">{{ course.title }}</div>
+              <div class="text-xs text-gray-400 mt-0.5">Suscripción mensual</div>
+            </div>
+            <div class="font-display text-2xl font-light text-gray-900">${{ course.price.toLocaleString('es-CO') }}</div>
           </div>
 
-          <button v-if="!done" class="w-full flex items-center justify-center gap-2 rounded-xl py-3 px-4
-                                     bg-amber-100 hover:bg-amber-200 transition-colors text-sm
-                                     font-medium text-amber-700 disabled:opacity-60"
-                  :disabled="simulating"
-                  @click="simulatePay">
-            <IconLoader2 v-if="simulating" :size="15" class="animate-spin" />
-            {{ simulating ? 'Procesando...' : 'Simular pago exitoso' }}
-          </button>
+          <ScheduleCalendar :schedules="schedules" />
+        </div>
 
-          <div v-else class="flex items-center justify-center gap-2 text-sm font-medium text-emerald-600">
-            <IconCheck :size="16" /> Pago simulado — redirigiendo al aula...
+        <div class="card p-6 flex flex-col gap-2 lg:sticky lg:top-6">
+          <label class="flex items-start gap-2.5 rounded-xl border p-3.5 cursor-pointer transition-colors"
+                 :class="scheduleConfirmed ? 'border-brand-mint/40 bg-emerald-50' : 'border-gray-200 hover:border-brand-mint/30'">
+            <input v-model="scheduleConfirmed" type="checkbox"
+                   class="mt-0.5 w-4 h-4 accent-brand-teal flex-shrink-0" />
+            <span class="text-xs leading-relaxed" :class="scheduleConfirmed ? 'text-brand-teal font-medium' : 'text-gray-600'">
+              Revisé el calendario de clases y estoy de acuerdo con los días y horarios programados.
+            </span>
+          </label>
+
+          <div class="mt-4" :class="!canPay ? 'opacity-40 pointer-events-none select-none' : ''">
+            <WompiCardForm
+              :amount="course.price"
+              :currency="course.currency"
+              :status="status"
+              :error="error"
+              :acceptance="acceptance"
+              :three-ds="threeDs"
+              @submit="onSubmit"
+              @retry="reset"
+            />
+
+            <p class="text-center text-xs text-gray-400 mt-4 flex items-center justify-center gap-1">
+              <IconLock :size="12" /> Pago procesado de forma segura por Wompi
+            </p>
           </div>
+          <p v-if="!canPay" class="text-center text-xs text-amber-600">
+            Marca la casilla anterior para habilitar el pago.
+          </p>
         </div>
       </div>
     </div>

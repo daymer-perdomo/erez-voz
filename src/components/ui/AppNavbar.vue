@@ -4,14 +4,16 @@ import { RouterLink, useRouter, useRoute } from 'vue-router'
 import {
   IconBooks, IconUsers, IconLayoutDashboard, IconSparkles,
   IconShieldCog, IconLogout, IconUser, IconWaveSine,
-  IconMenu2, IconX, IconHome,
+  IconMenu2, IconX, IconHome, IconShoppingBag,
 } from '@tabler/icons-vue'
 import { useAuthStore } from '@/stores/auth'
 import { useSubscriptionsStore } from '@/stores/subscriptions'
+import { useMaterialPurchasesStore } from '@/stores/materialPurchases'
 import AppLogo from '@/components/ui/AppLogo.vue'
 
-const auth   = useAuthStore()
-const subs   = useSubscriptionsStore()
+const auth      = useAuthStore()
+const subs      = useSubscriptionsStore()
+const purchases = useMaterialPurchasesStore()
 const router = useRouter()
 const route  = useRoute()
 
@@ -40,6 +42,7 @@ async function signOut() {
   closeMobile()
   await auth.signOut()
   subs.clear()
+  purchases.clear()
   router.push('/')
 }
 
@@ -76,6 +79,9 @@ const sectionClass = computed(() => (id: string) =>
         </RouterLink>
         <RouterLink to="/cursos" :class="linkClass('/cursos')">
           <IconBooks :size="15" class="shrink-0" /> Cursos
+        </RouterLink>
+        <RouterLink to="/tienda" :class="linkClass('/tienda')">
+          <IconShoppingBag :size="15" class="shrink-0" /> Tienda
         </RouterLink>
         <button @click="goToSection('tecnicas')" :class="sectionClass('tecnicas')">
           <IconWaveSine :size="15" class="shrink-0" /> Técnicas
@@ -187,6 +193,12 @@ const sectionClass = computed(() => (id: string) =>
             class="flex items-center gap-3 px-3 py-2.5 rounded-xl transition-colors"
             :class="isActive('/cursos') ? 'bg-brand-mint/10 text-brand-mint font-semibold' : 'text-gray-700 hover:bg-gray-50'">
             <IconBooks :size="18" class="shrink-0" /> Cursos
+          </RouterLink>
+
+          <RouterLink to="/tienda" @click="closeMobile"
+            class="flex items-center gap-3 px-3 py-2.5 rounded-xl transition-colors"
+            :class="isActive('/tienda') ? 'bg-brand-mint/10 text-brand-mint font-semibold' : 'text-gray-700 hover:bg-gray-50'">
+            <IconShoppingBag :size="18" class="shrink-0" /> Tienda
           </RouterLink>
 
           <button @click="goToSection('tecnicas')"

@@ -1,0 +1,119 @@
+<script setup lang="ts">
+import { computed, onMounted, ref } from 'vue'
+import { useRoute, RouterLink } from 'vue-router'
+import {
+  IconArrowLeft, IconFileTypePdf, IconLock,
+  IconDownload, IconLoader2, IconExternalLink,
+} from '@tabler/icons-vue'
+import { useMaterialsStore } from '@/stores/materials'
+import { useMaterialPurchasesStore } from '@/stores/materialPurchases'
+import { useAuthStore } from '@/stores/auth'
+import { supabase } from '@/lib/supabase'
+
+const route     = useRoute()
+const store     = useMaterialsStore()
+const purchases = useMaterialPurchasesStore()
+const auth      = useAuthStore()
+
+const materialId = computed(() => route.params.id as string)
+const material    = computed(() => store.getMaterial(materialId.value))
+const isOwned      = computed(() => purchases.isOwned(materialId.value))
+
+const downloading = ref(false)
+const downloadError = ref<string | null>(null)
+
+onMounted(async () => {
+  if (store.materials.length === 0) await store.fetchMaterials()
+  if (auth.user && purchases.purchases.length === 0) await purchases.fetchPurchases(auth.user.id)
+})
+
+async function downloadFull() {
+  if (!supabase || !material.value?.file_path) return
+  downloading.value   = true
+  downloadError.value = null
+  const { data, error } = await supabase.storage
+    .from('materials')
+    .createSignedUrl(material.value.file_path, 120)
+  downloading.value = false
+  if (error || !data?.signedUrl) {
+    downloadError.value = 'No se pudo generar el enlace de descarga.'
+    return
+  }
+  window.open(data.signedUrl, '_blank')
+}
+</script>
+
+<template>
+  <div class="min-h-screen bg-gray-50 py-12 px-6">
+    <div class="max-w-3xl mx-auto">
+      <RouterLink to="/tienda" class="inline-flex items-center gap-1.5 text-sm text-gray-400
+                                      hover:text-brand-teal transition-colors mb-8">
+        <IconArrowLeft :size="16" /> Volver a la tienda
+      </RouterLink>
+
+      <div v-if="material" class="card p-8">
+        <div class="flex items-start justify-between gap-4 mb-6">
+          <div>
+            <span class="text-xs font-semibold uppercase tracking-wider text-brand-teal
+                         bg-emerald-50 px-2.5 py-0.5 rounded-full inline-flex items-center gap-1">
+              <IconFileTypePdf :size="12" /> PDF
+            </span>
+            <h1 class="font-display font-light text-3xl text-gray-900 mt-3">{{ material.title }}</h1>
+          </div>
+          <div class="text-right flex-shrink-0">
+            <div class="font-display text-3xl font-light text-gray-900">${{ material.price }}</div>
+            <div class="text-xs text-gray-400">{{ material.currency }}</div>
+          </div>
+        </div>
+
+        <p v-if="material.description" class="text-gray-500 leading-relaxed mb-6 font-light">
+          {{ material.description }}
+        </p>
+
+        <div v-if="material.page_count" class="text-sm text-gray-400 mb-6">
+          {{ material.page_count }} páginas · vista previa gratuita de las primeras {{ material.preview_pages }}
+        </div>
+
+        <!-- Vista previa -->
+        <div class="mb-8">
+          <div class="text-xs font-medium text-gray-600 mb-2 flex items-center justify-between">
+            <span>Vista previa</span>
+            <a v-if="material.preview_url" :href="material.preview_url" target="_blank"
+               class="text-brand-teal hover:underline flex items-center gap-1">
+              Abrir en pestaña nueva <IconExternalLink :size="12" />
+            </a>
+          </div>
+          <iframe v-if="material.preview_url"
+                  :src="material.preview_url"
+                  class="w-full h-[520px] rounded-xl border border-gray-100 bg-gray-50" />
+          <div v-else class="w-full h-64 rounded-xl border border-dashed border-gray-200 bg-gray-50
+                              flex items-center justify-center text-sm text-gray-400 text-center px-6">
+            La vista previa aún no está disponible para este material.
+          </div>
+        </div>
+
+        <!-- Acceso -->
+        <div v-if="isOwned" class="flex flex-col gap-3">
+          <div class="bg-emerald-50 border border-brand-mint/30 rounded-xl
+                      p-4 text-sm text-brand-teal font-medium text-center">
+            Ya tienes este material
+          </div>
+          <button @click="downloadFull" :disabled="downloading"
+                  class="btn-primary w-full justify-center disabled:opacity-60">
+            <IconLoader2 v-if="downloading" :size="16" class="animate-spin" />
+            <IconDownload v-else :size="16" />
+            {{ downloading ? 'Preparando descarga...' : 'Descargar PDF completo' }}
+          </button>
+          <p v-if="downloadError" class="text-xs text-red-500 text-center">{{ downloadError }}</p>
+        </div>
+        <RouterLink v-else :to="`/tienda/${material.id}/checkout`">
+          <button class="btn-primary w-full justify-center">
+            <IconLock :size="15" /> Comprar y descargar — ${{ material.price }} {{ material.currency }}
+          </button>
+        </RouterLink>
+      </div>
+
+      <div v-else class="text-center text-gray-400 py-20">Material no encontrado.</div>
+    </div>
+  </div>
+</template>

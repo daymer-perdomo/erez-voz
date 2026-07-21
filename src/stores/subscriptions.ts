@@ -34,28 +34,9 @@ export const useSubscriptionsStore = defineStore('subscriptions', () => {
     subscriptions.value = data ?? []
   }
 
-  async function createSubscription(userId: string, courseId: string, paypalOrderId: string) {
-    if (!supabase) return { error: 'Supabase no configurado' }
-    const { data, error: err } = await supabase
-      .from('subscriptions')
-      .upsert({
-        user_id:         userId,
-        course_id:       courseId,
-        status:          'active',
-        paypal_order_id: paypalOrderId,
-        starts_at:       new Date().toISOString(),
-        expires_at:      new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(),
-      })
-      .select()
-      .single()
-    if (err) return { error: err.message }
-    if (data) subscriptions.value.push(data)
-    return { error: null }
-  }
-
   function clear() {
     subscriptions.value = []
   }
 
-  return { subscriptions, loading, error, active, isSubscribed, fetchSubscriptions, createSubscription, clear }
+  return { subscriptions, loading, error, active, isSubscribed, fetchSubscriptions, clear }
 })

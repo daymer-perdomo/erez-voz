@@ -5,12 +5,14 @@ import { IconMail, IconLock, IconSparkles, IconUser, IconCamera } from '@tabler/
 import { useAuthStore } from '@/stores/auth'
 import AppLogo from '@/components/ui/AppLogo.vue'
 import { useSubscriptionsStore } from '@/stores/subscriptions'
+import { useMaterialPurchasesStore } from '@/stores/materialPurchases'
 import { useCoursesStore } from '@/stores/courses'
 
 const router      = useRouter()
 const route       = useRoute()
 const auth        = useAuthStore()
 const subs        = useSubscriptionsStore()
+const purchases   = useMaterialPurchasesStore()
 const courseStore = useCoursesStore()
 
 const mode           = ref<'login' | 'register'>('login')
@@ -60,7 +62,9 @@ async function submit() {
   if (mode.value === 'login') {
     const { error } = await auth.signIn(email.value, password.value)
     if (error) return
-    if (auth.user) await subs.fetchSubscriptions(auth.user.id)
+    if (auth.user) {
+      await Promise.all([subs.fetchSubscriptions(auth.user.id), purchases.fetchPurchases(auth.user.id)])
+    }
     const dest = courseId.value
       ? `/checkout/${courseId.value}`
       : ((route.query.redirect as string) ?? '/aula')
@@ -82,7 +86,7 @@ async function submit() {
     if (url) await auth.updateProfile({ avatar_url: url })
   }
 
-  await subs.fetchSubscriptions(auth.user.id)
+  await Promise.all([subs.fetchSubscriptions(auth.user.id), purchases.fetchPurchases(auth.user.id)])
 
   if (joinSlug.value) {
     router.push(`/clase/${joinSlug.value}`)

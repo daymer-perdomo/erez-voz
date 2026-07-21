@@ -9,17 +9,21 @@ import {
   IconDoor, IconCopy, IconExternalLink, IconLoader2,
   IconLogout, IconUser, IconStar,
   IconBrandInstagram, IconBrandYoutube, IconGripVertical,
-  IconMenu2, IconHome,
+  IconMenu2, IconHome, IconShoppingBag, IconFileTypePdf,
+  IconUpload, IconAlertTriangle,
 } from '@tabler/icons-vue'
 import { useRouter } from 'vue-router'
 import { supabase } from '@/lib/supabase'
 import { useAuthStore } from '@/stores/auth'
 import { optimizeImage } from '@/composables/useImageOptimizer'
 import { useSubscriptionsStore } from '@/stores/subscriptions'
+import { useMaterialPurchasesStore } from '@/stores/materialPurchases'
 import AppLogo from '@/components/ui/AppLogo.vue'
+import AdminScheduleEditor from '@/components/ui/AdminScheduleEditor.vue'
 
-const auth     = useAuthStore()
-const subsStore = useSubscriptionsStore()
+const auth              = useAuthStore()
+const subsStore         = useSubscriptionsStore()
+const materialPurchases = useMaterialPurchasesStore()
 
 const navMenuOpen  = ref(false)
 const drawerOpen   = ref(false)
@@ -32,6 +36,7 @@ async function signOut() {
   closeNavMenu()
   await auth.signOut()
   subsStore.clear()
+  materialPurchases.clear()
   router.push('/')
 }
 
@@ -42,7 +47,7 @@ type Profile = {
 }
 type SubRow = {
   id: string; status: string; starts_at: string; expires_at: string | null
-  paypal_order_id: string | null
+  payment_reference: string | null; wompi_transaction_id: string | null
   profiles: { full_name: string | null; email: string | null } | null
   courses:  { title: string; price: number; currency: string } | null
 }
@@ -54,6 +59,13 @@ type SessionRow = {
 type Course = {
   id: string; title: string; description: string | null; level: string
   price: number; currency: string; cover_url: string | null; is_active: boolean
+}
+type Material = {
+  id: string; title: string; description: string | null
+  price: number; currency: string; cover_url: string | null
+  file_path: string | null; file_size_bytes: number | null; page_count: number | null
+  preview_pages: number; preview_url: string | null; preview_status: string
+  is_active: boolean; created_at: string
 }
 
 const router = useRouter()
@@ -68,6 +80,7 @@ const nav = [
   { id: 'courses',        label: 'Cursos',            icon: IconBooks },
   { id: 'groupclasses',   label: 'Clases Grupales',   icon: IconDoor },
   { id: 'instructors',    label: 'Instructoras',       icon: IconStar },
+  { id: 'materials',      label: 'Tienda',            icon: IconShoppingBag },
 ]
 
 // ── Dashboard stats ──────────────────────────────────────────────────────
@@ -193,12 +206,31 @@ async function deleteSession(id: string) {
 }
 
 // ── Courses management ───────────────────────────────────────────────────
-const coursesLoading = ref(false)
-const editingCourse  = ref<Course | null>(null)
-const courseForm     = ref({ title: '', description: '', level: 'beginner', price: 0, currency: 'COP', is_active: true })
-const coverFile      = ref<File | null>(null)
-const coverPreview   = ref<string | null>(null)
-const savingCourse   = ref(false)
+const coursesLoading   = ref(false)
+const showCourseModal  = ref(false)
+const isCreatingCourse = ref(false)
+const editingCourse    = ref<Course | null>(null)
+const courseForm       = ref({ title: '', description: '', level: 'beginner', price: 0, currency: 'COP', is_active: true })
+const coverFile        = ref<File | null>(null)
+const coverPreview     = ref<string | null>(null)
+const savingCourse     = ref(false)
+
+type ScheduleSlot = { class_date: string; start_time: string; end_time: string }
+const courseScheduleSlots = ref<ScheduleSlot[]>([])
+
+async function loadCourseSchedules(courseId: string) {
+  if (!supabase) return
+  const { data } = await supabase
+    .from('course_schedules')
+    .select('*')
+    .eq('course_id', courseId)
+    .order('class_date')
+  courseScheduleSlots.value = (data ?? []).map(s => ({
+    class_date:  s.class_date,
+    start_time:  s.start_time.slice(0, 5),
+    end_time:    s.end_time ? s.end_time.slice(0, 5) : '',
+  }))
+}
 
 async function loadCoursesAdmin() {
   if (!supabase) return
@@ -208,9 +240,29 @@ async function loadCoursesAdmin() {
   coursesLoading.value = false
 }
 
-function startEditCourse(c: Course) {
-  editingCourse.value = c
-  courseForm.value    = {
+function closeCourseModal() {
+  showCourseModal.value     = false
+  isCreatingCourse.value    = false
+  editingCourse.value       = null
+  coverFile.value           = null
+  coverPreview.value        = null
+  courseScheduleSlots.value = []
+}
+
+function startNewCourse() {
+  isCreatingCourse.value    = true
+  editingCourse.value       = null
+  courseForm.value          = { title: '', description: '', level: 'beginner', price: 0, currency: 'COP', is_active: true }
+  coverFile.value           = null
+  coverPreview.value        = null
+  courseScheduleSlots.value = []
+  showCourseModal.value     = true
+}
+
+async function startEditCourse(c: Course) {
+  isCreatingCourse.value = false
+  editingCourse.value    = c
+  courseForm.value       = {
     title:       c.title,
     description: c.description ?? '',
     level:       c.level,
@@ -218,8 +270,10 @@ function startEditCourse(c: Course) {
     currency:    c.currency,
     is_active:   c.is_active,
   }
-  coverFile.value    = null
-  coverPreview.value = c.cover_url
+  coverFile.value       = null
+  coverPreview.value    = c.cover_url
+  showCourseModal.value = true
+  await loadCourseSchedules(c.id)
 }
 
 async function onCoverChange(e: Event) {
@@ -230,46 +284,96 @@ async function onCoverChange(e: Event) {
 }
 
 async function saveCourse() {
-  if (!supabase || !editingCourse.value) return
+  if (!supabase) return
   savingCourse.value = true
 
-  let cover_url = editingCourse.value.cover_url
+  let courseId: string | null = null
 
-  if (coverFile.value) {
-    const ext  = coverFile.value.name.split('.').pop()
-    const path = `${editingCourse.value.id}.${ext}`
-    const { error: upErr } = await supabase.storage
-      .from('course-covers')
-      .upload(path, coverFile.value, { upsert: true, contentType: coverFile.value.type })
-    if (!upErr) {
-      const { data: urlData } = supabase.storage.from('course-covers').getPublicUrl(path)
-      cover_url = urlData.publicUrl
+  if (isCreatingCourse.value) {
+    const { data, error } = await supabase.from('courses').insert({
+      title:       courseForm.value.title,
+      description: courseForm.value.description || null,
+      level:       courseForm.value.level,
+      price:       courseForm.value.price,
+      currency:    courseForm.value.currency,
+      is_active:   courseForm.value.is_active,
+    }).select().single()
+
+    if (!error && data) {
+      courseId = data.id
+      let cover_url: string | null = null
+      if (coverFile.value) {
+        const ext  = coverFile.value.name.split('.').pop()
+        const path = `${data.id}.${ext}`
+        const { error: upErr } = await supabase.storage
+          .from('course-covers')
+          .upload(path, coverFile.value, { upsert: true, contentType: coverFile.value.type })
+        if (!upErr) {
+          const { data: urlData } = supabase.storage.from('course-covers').getPublicUrl(path)
+          cover_url = urlData.publicUrl
+          await supabase.from('courses').update({ cover_url }).eq('id', data.id)
+        }
+      }
+      courses.value.push({ ...(data as Course), cover_url })
     }
+  } else if (editingCourse.value) {
+    courseId = editingCourse.value.id
+    let cover_url = editingCourse.value.cover_url
+
+    if (coverFile.value) {
+      const ext  = coverFile.value.name.split('.').pop()
+      const path = `${editingCourse.value.id}.${ext}`
+      const { error: upErr } = await supabase.storage
+        .from('course-covers')
+        .upload(path, coverFile.value, { upsert: true, contentType: coverFile.value.type })
+      if (!upErr) {
+        const { data: urlData } = supabase.storage.from('course-covers').getPublicUrl(path)
+        cover_url = urlData.publicUrl
+      }
+    }
+
+    await supabase.from('courses').update({
+      title:       courseForm.value.title,
+      description: courseForm.value.description || null,
+      level:       courseForm.value.level,
+      price:       courseForm.value.price,
+      currency:    courseForm.value.currency,
+      is_active:   courseForm.value.is_active,
+      cover_url,
+    }).eq('id', editingCourse.value.id)
+
+    const idx = courses.value.findIndex(c => c.id === editingCourse.value!.id)
+    if (idx !== -1) courses.value[idx] = { ...courses.value[idx], ...courseForm.value, cover_url }
   }
 
-  await supabase.from('courses').update({
-    title:       courseForm.value.title,
-    description: courseForm.value.description || null,
-    level:       courseForm.value.level,
-    price:       courseForm.value.price,
-    currency:    courseForm.value.currency,
-    is_active:   courseForm.value.is_active,
-    cover_url,
-  }).eq('id', editingCourse.value.id)
+  if (courseId) {
+    await supabase.from('course_schedules').delete().eq('course_id', courseId)
+    const rows = courseScheduleSlots.value
+      .filter(s => s.class_date && s.start_time)
+      .map(s => ({
+        course_id:  courseId as string,
+        class_date: s.class_date,
+        start_time: s.start_time,
+        end_time:   s.end_time || null,
+      }))
+    if (rows.length > 0) await supabase.from('course_schedules').insert(rows)
+  }
 
-  const idx = courses.value.findIndex(c => c.id === editingCourse.value!.id)
-  if (idx !== -1) courses.value[idx] = { ...courses.value[idx], ...courseForm.value, cover_url }
-
-  savingCourse.value  = false
-  editingCourse.value = null
-  coverFile.value     = null
-  coverPreview.value  = null
+  savingCourse.value = false
+  closeCourseModal()
 }
 
 async function toggleCourse(course: Course) {
   if (!supabase) return
   await supabase.from('courses').update({ is_active: !course.is_active }).eq('id', course.id)
   course.is_active = !course.is_active
+}
+
+async function deleteCourse(id: string) {
+  if (!supabase) return
+  if (!confirm('¿Eliminar este curso? También se eliminarán sus clases programadas y las suscripciones asociadas.')) return
+  await supabase.from('courses').delete().eq('id', id)
+  courses.value = courses.value.filter(c => c.id !== id)
 }
 
 // ── Group Classes ────────────────────────────────────────────────────────
@@ -370,14 +474,14 @@ type Instructor = {
   is_active: boolean; display_order: number; created_at: string
 }
 
-const instructors        = ref<Instructor[]>([])
-const instructorsLoading = ref(false)
-const showNewInstructor  = ref(false)
-const savingInstructor   = ref(false)
-const editingInstructor  = ref<Instructor | null>(null)
-void editingInstructor
+const instructors          = ref<Instructor[]>([])
+const instructorsLoading   = ref(false)
+const showInstructorForm   = ref(false)
+const isCreatingInstructor = ref(true)
+const savingInstructor     = ref(false)
+const editingInstructor    = ref<Instructor | null>(null)
 
-const newInstructor = ref({
+const instructorForm = ref({
   full_name: '', bio: '', specialty: '',
   instagram_url: '', youtube_url: '', display_order: 0,
 })
@@ -405,48 +509,313 @@ async function uploadInstrPhoto(instructorId: string): Promise<string | null> {
 async function loadInstructors() {
   if (!supabase) return
   instructorsLoading.value = true
-  const { data } = await (supabase as any)
+  const { data } = await supabase
     .from('instructors').select('*').order('display_order').order('created_at')
   instructors.value        = (data ?? []) as Instructor[]
   instructorsLoading.value = false
 }
 
-async function createInstructor() {
-  if (!supabase || !newInstructor.value.full_name) return
-  savingInstructor.value = true
-  const { data } = await (supabase as any).from('instructors').insert({
-    full_name:     newInstructor.value.full_name,
-    bio:           newInstructor.value.bio || null,
-    specialty:     newInstructor.value.specialty || null,
-    instagram_url: newInstructor.value.instagram_url || null,
-    youtube_url:   newInstructor.value.youtube_url || null,
-    display_order: newInstructor.value.display_order,
-  }).select().single()
-  if (data) {
-    const photo_url = await uploadInstrPhoto(data.id)
-    if (photo_url) {
-      await (supabase as any).from('instructors').update({ photo_url }).eq('id', data.id)
-      data.photo_url = photo_url
-    }
-    instructors.value.push(data as Instructor)
+function closeInstructorForm() {
+  showInstructorForm.value   = false
+  isCreatingInstructor.value = true
+  editingInstructor.value    = null
+  instructorForm.value       = { full_name: '', bio: '', specialty: '', instagram_url: '', youtube_url: '', display_order: 0 }
+  instrPhotoFile.value       = null
+  instrPhotoPreview.value    = null
+}
+
+function startNewInstructor() {
+  isCreatingInstructor.value = true
+  editingInstructor.value    = null
+  instructorForm.value       = { full_name: '', bio: '', specialty: '', instagram_url: '', youtube_url: '', display_order: 0 }
+  instrPhotoFile.value       = null
+  instrPhotoPreview.value    = null
+  showInstructorForm.value   = true
+}
+
+function toggleNewInstructorForm() {
+  if (showInstructorForm.value && isCreatingInstructor.value) closeInstructorForm()
+  else startNewInstructor()
+}
+
+function startEditInstructor(inst: Instructor) {
+  isCreatingInstructor.value = false
+  editingInstructor.value    = inst
+  instructorForm.value       = {
+    full_name:     inst.full_name,
+    bio:           inst.bio ?? '',
+    specialty:     inst.specialty ?? '',
+    instagram_url: inst.instagram_url ?? '',
+    youtube_url:   inst.youtube_url ?? '',
+    display_order: inst.display_order,
   }
-  savingInstructor.value  = false
-  showNewInstructor.value = false
-  newInstructor.value     = { full_name: '', bio: '', specialty: '', instagram_url: '', youtube_url: '', display_order: 0 }
-  instrPhotoFile.value    = null
-  instrPhotoPreview.value = null
+  instrPhotoFile.value     = null
+  instrPhotoPreview.value  = inst.photo_url
+  showInstructorForm.value = true
+}
+
+async function saveInstructor() {
+  if (!supabase || !instructorForm.value.full_name) return
+  savingInstructor.value = true
+
+  if (isCreatingInstructor.value) {
+    const { data } = await supabase.from('instructors').insert({
+      full_name:     instructorForm.value.full_name,
+      bio:           instructorForm.value.bio || null,
+      specialty:     instructorForm.value.specialty || null,
+      instagram_url: instructorForm.value.instagram_url || null,
+      youtube_url:   instructorForm.value.youtube_url || null,
+      display_order: instructorForm.value.display_order,
+    }).select().single()
+    if (data) {
+      const photo_url = await uploadInstrPhoto(data.id)
+      if (photo_url) {
+        await supabase.from('instructors').update({ photo_url }).eq('id', data.id)
+        data.photo_url = photo_url
+      }
+      instructors.value.push(data as Instructor)
+    }
+  } else if (editingInstructor.value) {
+    let photo_url = editingInstructor.value.photo_url
+    if (instrPhotoFile.value) {
+      const uploaded = await uploadInstrPhoto(editingInstructor.value.id)
+      if (uploaded) photo_url = uploaded
+    }
+    await supabase.from('instructors').update({
+      full_name:     instructorForm.value.full_name,
+      bio:           instructorForm.value.bio || null,
+      specialty:     instructorForm.value.specialty || null,
+      instagram_url: instructorForm.value.instagram_url || null,
+      youtube_url:   instructorForm.value.youtube_url || null,
+      display_order: instructorForm.value.display_order,
+      photo_url,
+    }).eq('id', editingInstructor.value.id)
+
+    const idx = instructors.value.findIndex(i => i.id === editingInstructor.value!.id)
+    if (idx !== -1) instructors.value[idx] = { ...instructors.value[idx], ...instructorForm.value, photo_url }
+  }
+
+  savingInstructor.value = false
+  closeInstructorForm()
 }
 
 async function toggleInstructor(inst: Instructor) {
   if (!supabase) return
-  await (supabase as any).from('instructors').update({ is_active: !inst.is_active }).eq('id', inst.id)
+  await supabase.from('instructors').update({ is_active: !inst.is_active }).eq('id', inst.id)
   inst.is_active = !inst.is_active
 }
 
 async function deleteInstructor(id: string) {
   if (!supabase || !confirm('¿Eliminar esta instructora?')) return
-  await (supabase as any).from('instructors').delete().eq('id', id)
+  await supabase.from('instructors').delete().eq('id', id)
   instructors.value = instructors.value.filter(i => i.id !== id)
+}
+
+// ── Materials (Tienda) ───────────────────────────────────────────────────
+const materials           = ref<Material[]>([])
+const materialsLoading    = ref(false)
+const showMaterialModal   = ref(false)
+const isCreatingMaterial  = ref(true)
+const editingMaterial     = ref<Material | null>(null)
+const savingMaterial      = ref(false)
+const generatingPreviewId = ref<string | null>(null)
+
+const materialForm = ref({
+  title: '', description: '', price: 0, currency: 'COP',
+  preview_pages: 2, is_active: true,
+})
+
+const materialCoverFile    = ref<File | null>(null)
+const materialCoverPreview = ref<string | null>(null)
+const materialPdfFile      = ref<File | null>(null)
+const materialPdfName      = ref<string | null>(null)
+
+function fmtBytes(n: number | null) {
+  if (!n) return ''
+  const mb = n / (1024 * 1024)
+  return mb >= 1 ? `${mb.toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`
+}
+
+async function loadMaterials() {
+  if (!supabase) return
+  materialsLoading.value = true
+  const { data } = await supabase.from('materials').select('*').order('created_at')
+  materials.value        = (data ?? []) as Material[]
+  materialsLoading.value = false
+}
+
+function closeMaterialModal() {
+  showMaterialModal.value    = false
+  isCreatingMaterial.value   = true
+  editingMaterial.value      = null
+  materialCoverFile.value    = null
+  materialCoverPreview.value = null
+  materialPdfFile.value      = null
+  materialPdfName.value      = null
+}
+
+function startNewMaterial() {
+  isCreatingMaterial.value   = true
+  editingMaterial.value      = null
+  materialForm.value         = { title: '', description: '', price: 0, currency: 'COP', preview_pages: 2, is_active: true }
+  materialCoverFile.value    = null
+  materialCoverPreview.value = null
+  materialPdfFile.value      = null
+  materialPdfName.value      = null
+  showMaterialModal.value    = true
+}
+
+function startEditMaterial(m: Material) {
+  isCreatingMaterial.value   = false
+  editingMaterial.value      = m
+  materialForm.value         = {
+    title:         m.title,
+    description:   m.description ?? '',
+    price:         m.price,
+    currency:      m.currency,
+    preview_pages: m.preview_pages,
+    is_active:     m.is_active,
+  }
+  materialCoverFile.value    = null
+  materialCoverPreview.value = m.cover_url
+  materialPdfFile.value      = null
+  materialPdfName.value      = m.file_path ? m.file_path.split('/').pop() ?? 'archivo.pdf' : null
+  showMaterialModal.value    = true
+}
+
+async function onMaterialCoverChange(e: Event) {
+  const file = (e.target as HTMLInputElement).files?.[0]
+  if (!file) return
+  materialCoverPreview.value = URL.createObjectURL(file)
+  materialCoverFile.value    = await optimizeImage(file, { maxWidth: 900, maxHeight: 500, quality: 0.80 })
+}
+
+function onMaterialPdfChange(e: Event) {
+  const file = (e.target as HTMLInputElement).files?.[0]
+  if (!file) return
+  if (file.type !== 'application/pdf') {
+    alert('El archivo debe ser un PDF.')
+    return
+  }
+  materialPdfFile.value = file
+  materialPdfName.value = file.name
+}
+
+async function generateMaterialPreview(materialId: string) {
+  if (!supabase) return
+  generatingPreviewId.value = materialId
+
+  const idx = materials.value.findIndex(m => m.id === materialId)
+  if (idx !== -1) materials.value[idx].preview_status = 'pending'
+
+  const { data, error } = await supabase.functions.invoke('generate-material-preview', {
+    body: { material_id: materialId },
+  })
+  generatingPreviewId.value = null
+
+  if (error || !data?.preview_url) {
+    if (idx !== -1) materials.value[idx].preview_status = 'error'
+    if (editingMaterial.value?.id === materialId) editingMaterial.value.preview_status = 'error'
+    return
+  }
+
+  if (idx !== -1) {
+    materials.value[idx].preview_url    = data.preview_url
+    materials.value[idx].page_count     = data.page_count
+    materials.value[idx].preview_status = 'ready'
+  }
+  if (editingMaterial.value?.id === materialId) {
+    editingMaterial.value.preview_url    = data.preview_url
+    editingMaterial.value.page_count     = data.page_count
+    editingMaterial.value.preview_status = 'ready'
+  }
+}
+
+async function saveMaterial() {
+  if (!supabase || !materialForm.value.title) return
+  savingMaterial.value = true
+
+  let materialId = editingMaterial.value?.id ?? null
+
+  if (isCreatingMaterial.value) {
+    const { data, error } = await supabase.from('materials').insert({
+      title:         materialForm.value.title,
+      description:   materialForm.value.description || null,
+      price:         materialForm.value.price,
+      currency:      materialForm.value.currency,
+      preview_pages: materialForm.value.preview_pages,
+      is_active:     materialForm.value.is_active,
+    }).select().single()
+
+    if (error || !data) { savingMaterial.value = false; return }
+    materialId = data.id
+    materials.value.push(data as Material)
+  } else if (editingMaterial.value) {
+    await supabase.from('materials').update({
+      title:         materialForm.value.title,
+      description:   materialForm.value.description || null,
+      price:         materialForm.value.price,
+      currency:      materialForm.value.currency,
+      preview_pages: materialForm.value.preview_pages,
+      is_active:     materialForm.value.is_active,
+    }).eq('id', editingMaterial.value.id)
+
+    const idx = materials.value.findIndex(m => m.id === editingMaterial.value!.id)
+    if (idx !== -1) materials.value[idx] = { ...materials.value[idx], ...materialForm.value }
+  }
+
+  if (materialId) {
+    if (materialCoverFile.value) {
+      const ext  = materialCoverFile.value.name.split('.').pop()
+      const path = `${materialId}.${ext}`
+      const { error: upErr } = await supabase.storage
+        .from('material-covers')
+        .upload(path, materialCoverFile.value, { upsert: true, contentType: materialCoverFile.value.type })
+      if (!upErr) {
+        const { data: urlData } = supabase.storage.from('material-covers').getPublicUrl(path)
+        await supabase.from('materials').update({ cover_url: urlData.publicUrl }).eq('id', materialId)
+        const idx = materials.value.findIndex(m => m.id === materialId)
+        if (idx !== -1) materials.value[idx].cover_url = urlData.publicUrl
+      }
+    }
+
+    if (materialPdfFile.value) {
+      const path = `${materialId}/original.pdf`
+      const { error: upErr } = await supabase.storage
+        .from('materials')
+        .upload(path, materialPdfFile.value, { upsert: true, contentType: 'application/pdf' })
+      if (!upErr) {
+        await supabase.from('materials').update({
+          file_path:       path,
+          file_size_bytes: materialPdfFile.value.size,
+          preview_status:  'pending',
+        }).eq('id', materialId)
+        const idx = materials.value.findIndex(m => m.id === materialId)
+        if (idx !== -1) {
+          materials.value[idx].file_path       = path
+          materials.value[idx].file_size_bytes = materialPdfFile.value.size
+          materials.value[idx].preview_status  = 'pending'
+        }
+        await generateMaterialPreview(materialId)
+      }
+    }
+  }
+
+  savingMaterial.value = false
+  closeMaterialModal()
+}
+
+async function toggleMaterial(m: Material) {
+  if (!supabase) return
+  await supabase.from('materials').update({ is_active: !m.is_active }).eq('id', m.id)
+  m.is_active = !m.is_active
+}
+
+async function deleteMaterial(id: string) {
+  if (!supabase) return
+  if (!confirm('¿Eliminar este material? Quienes ya lo compraron perderán el acceso.')) return
+  await supabase.from('materials').delete().eq('id', id)
+  materials.value = materials.value.filter(m => m.id !== id)
 }
 
 async function switchSection(id: string) {
@@ -458,6 +827,7 @@ async function switchSection(id: string) {
   if (id === 'courses')       { await loadCoursesAdmin() }
   if (id === 'groupclasses')  { await Promise.all([loadGroupClasses(), loadCourses()]) }
   if (id === 'instructors')   { await loadInstructors() }
+  if (id === 'materials')     { await loadMaterials() }
 }
 
 onMounted(() => switchSection('dashboard'))
@@ -579,7 +949,7 @@ onMounted(() => switchSection('dashboard'))
 
         <!-- Contenido -->
         <div class="text-[10px] font-bold uppercase tracking-[2px] text-gray-300 px-3 pt-4 pb-1.5">Contenido</div>
-        <button v-for="item in nav.filter(n => ['courses','groupclasses','instructors'].includes(n.id))" :key="item.id"
+        <button v-for="item in nav.filter(n => ['courses','groupclasses','instructors','materials'].includes(n.id))" :key="item.id"
                 class="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm transition-all duration-150 text-left w-full group"
                 :class="activeSection === item.id ? 'bg-gradient-to-r from-emerald-50 to-transparent text-gray-900 font-medium' : 'text-gray-500 hover:bg-gray-50 hover:text-gray-800'"
                 @click="() => { switchSection(item.id); closeDrawer() }">
@@ -659,7 +1029,7 @@ onMounted(() => switchSection('dashboard'))
         <div class="text-[10px] font-bold uppercase tracking-[2px] text-gray-300 px-3 pt-4 pb-1.5">
           Contenido
         </div>
-        <button v-for="item in nav.filter(n => ['courses','groupclasses','instructors'].includes(n.id))"
+        <button v-for="item in nav.filter(n => ['courses','groupclasses','instructors','materials'].includes(n.id))"
                 :key="item.id"
                 class="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm transition-all duration-150 text-left w-full group"
                 :class="activeSection === item.id
@@ -1015,12 +1385,21 @@ onMounted(() => switchSection('dashboard'))
                 <div class="flex items-center gap-2 text-sm font-semibold text-gray-900">
                   <IconBooks :size="17" class="text-brand-mint" /> Cursos ({{ courses.length }})
                 </div>
-                <button @click="loadCoursesAdmin" class="text-gray-400 hover:text-brand-teal transition-colors">
-                  <IconRefresh :size="16" />
-                </button>
+                <div class="flex items-center gap-2">
+                  <button @click="startNewCourse" class="btn-primary text-xs py-1.5 px-3">
+                    <IconPlus :size="14" /> Nuevo curso
+                  </button>
+                  <button @click="loadCoursesAdmin" class="text-gray-400 hover:text-brand-teal transition-colors">
+                    <IconRefresh :size="16" />
+                  </button>
+                </div>
               </div>
 
               <div v-if="coursesLoading" class="p-8 text-center text-sm text-gray-400">Cargando...</div>
+              <div v-else-if="courses.length === 0" class="p-12 text-center text-sm text-gray-400">
+                <IconBooks :size="32" class="mx-auto mb-3 opacity-20" />
+                Sin cursos todavía. Crea el primero.
+              </div>
               <div v-else class="divide-y divide-gray-50">
                 <div v-for="c in courses" :key="c.id" class="flex items-center gap-4 px-6 py-4">
                   <!-- Cover thumbnail -->
@@ -1051,22 +1430,29 @@ onMounted(() => switchSection('dashboard'))
                             class="p-1.5 rounded-lg hover:bg-emerald-50 hover:text-brand-teal transition-colors text-gray-400">
                       <IconEdit :size="16" />
                     </button>
+                    <!-- Eliminar -->
+                    <button @click="deleteCourse(c.id)"
+                            class="p-1.5 rounded-lg hover:bg-red-50 hover:text-red-500 transition-colors text-gray-400">
+                      <IconTrash :size="16" />
+                    </button>
                   </div>
                 </div>
               </div>
             </div>
 
-            <!-- ── Modal editar curso ──────────────────────────────────── -->
-            <div v-if="editingCourse"
+            <!-- ── Modal crear / editar curso ──────────────────────────── -->
+            <div v-if="showCourseModal"
                  class="fixed inset-0 bg-black/40 backdrop-blur-sm z-50 flex items-start justify-center
                         overflow-y-auto px-4 py-10"
-                 @click.self="editingCourse = null">
+                 @click.self="closeCourseModal">
               <div class="bg-white rounded-2xl shadow-2xl w-full max-w-lg">
 
                 <!-- Header -->
                 <div class="flex items-center justify-between px-6 py-4 border-b border-gray-100">
-                  <h3 class="font-display text-lg font-light text-gray-900">Editar curso</h3>
-                  <button @click="editingCourse = null" class="text-gray-400 hover:text-gray-600 transition-colors">
+                  <h3 class="font-display text-lg font-light text-gray-900">
+                    {{ isCreatingCourse ? 'Nuevo curso' : 'Editar curso' }}
+                  </h3>
+                  <button @click="closeCourseModal" class="text-gray-400 hover:text-gray-600 transition-colors">
                     <IconX :size="18" />
                   </button>
                 </div>
@@ -1160,16 +1546,28 @@ onMounted(() => switchSection('dashboard'))
                       </button>
                     </div>
                   </div>
+
+                  <!-- Horario de clases -->
+                  <div>
+                    <div class="flex items-center justify-between mb-2">
+                      <span class="text-xs font-medium text-gray-600">Horario de clases</span>
+                    </div>
+                    <AdminScheduleEditor v-model="courseScheduleSlots" />
+                    <p v-if="courseScheduleSlots.length === 0" class="text-[11px] text-amber-600 mt-2">
+                      Sin fechas asignadas, los estudiantes no podrán comprar este curso.
+                    </p>
+                  </div>
                 </div>
 
                 <!-- Footer -->
                 <div class="px-6 py-4 border-t border-gray-50 flex gap-2">
-                  <button @click="saveCourse" :disabled="savingCourse"
+                  <button @click="saveCourse" :disabled="savingCourse || !courseForm.title"
                           class="btn-primary flex-1 justify-center text-sm disabled:opacity-60">
-                    <IconCheck :size="15" />
-                    {{ savingCourse ? 'Guardando...' : 'Guardar cambios' }}
+                    <IconLoader2 v-if="savingCourse" :size="15" class="animate-spin" />
+                    <IconCheck v-else :size="15" />
+                    {{ savingCourse ? 'Guardando...' : (isCreatingCourse ? 'Crear curso' : 'Guardar cambios') }}
                   </button>
-                  <button @click="editingCourse = null" class="btn-ghost text-sm px-4">
+                  <button @click="closeCourseModal" class="btn-ghost text-sm px-4">
                     Cancelar
                   </button>
                 </div>
@@ -1340,21 +1738,24 @@ onMounted(() => switchSection('dashboard'))
               <p class="text-xs text-gray-400 mt-0.5">Perfiles visibles en la página principal.</p>
             </div>
 
-            <!-- Crear nueva -->
+            <!-- Crear / editar -->
             <div class="card overflow-hidden">
               <div class="flex items-center justify-between px-6 py-4 border-b border-gray-50">
                 <div class="flex items-center gap-2 text-sm font-semibold text-gray-900">
                   <IconStar :size="16" class="text-brand-mint" />
                   Instructoras ({{ instructors.length }})
                 </div>
-                <button @click="showNewInstructor = !showNewInstructor"
+                <button @click="toggleNewInstructorForm"
                         class="btn-primary text-xs py-1.5 px-3">
                   <IconPlus :size="14" /> Nueva
                 </button>
               </div>
 
-              <!-- Formulario crear -->
-              <div v-if="showNewInstructor" class="px-6 py-5 border-b border-gray-50 bg-gray-50/40">
+              <!-- Formulario crear/editar -->
+              <div v-if="showInstructorForm" class="px-6 py-5 border-b border-gray-50 bg-gray-50/40">
+                <h3 class="text-sm font-semibold text-gray-900 mb-4">
+                  {{ isCreatingInstructor ? 'Nueva instructora' : 'Editar instructora' }}
+                </h3>
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
 
                   <!-- Foto -->
@@ -1381,19 +1782,19 @@ onMounted(() => switchSection('dashboard'))
 
                   <label class="flex flex-col gap-1.5">
                     <span class="text-xs font-medium text-gray-600">Nombre completo *</span>
-                    <input v-model="newInstructor.full_name" type="text" placeholder="Ej: Ana García"
+                    <input v-model="instructorForm.full_name" type="text" placeholder="Ej: Ana García"
                            class="border border-gray-200 rounded-xl px-3 py-2.5 text-sm outline-none focus:border-brand-mint" />
                   </label>
 
                   <label class="flex flex-col gap-1.5">
                     <span class="text-xs font-medium text-gray-600">Especialidad</span>
-                    <input v-model="newInstructor.specialty" type="text" placeholder="Ej: Técnica vocal, Jazz"
+                    <input v-model="instructorForm.specialty" type="text" placeholder="Ej: Técnica vocal, Jazz"
                            class="border border-gray-200 rounded-xl px-3 py-2.5 text-sm outline-none focus:border-brand-mint" />
                   </label>
 
                   <label class="flex flex-col gap-1.5 md:col-span-2">
                     <span class="text-xs font-medium text-gray-600">Biografía</span>
-                    <textarea v-model="newInstructor.bio" rows="3"
+                    <textarea v-model="instructorForm.bio" rows="3"
                               placeholder="Descripción breve de la instructora..."
                               class="border border-gray-200 rounded-xl px-3 py-2.5 text-sm outline-none focus:border-brand-mint resize-none"></textarea>
                   </label>
@@ -1402,7 +1803,7 @@ onMounted(() => switchSection('dashboard'))
                     <span class="text-xs font-medium text-gray-600 flex items-center gap-1.5">
                       <IconBrandInstagram :size="13" class="text-pink-500" /> Instagram
                     </span>
-                    <input v-model="newInstructor.instagram_url" type="url"
+                    <input v-model="instructorForm.instagram_url" type="url"
                            placeholder="https://instagram.com/..."
                            class="border border-gray-200 rounded-xl px-3 py-2.5 text-sm outline-none focus:border-brand-mint" />
                   </label>
@@ -1411,31 +1812,31 @@ onMounted(() => switchSection('dashboard'))
                     <span class="text-xs font-medium text-gray-600 flex items-center gap-1.5">
                       <IconBrandYoutube :size="13" class="text-red-500" /> YouTube
                     </span>
-                    <input v-model="newInstructor.youtube_url" type="url"
+                    <input v-model="instructorForm.youtube_url" type="url"
                            placeholder="https://youtube.com/@..."
                            class="border border-gray-200 rounded-xl px-3 py-2.5 text-sm outline-none focus:border-brand-mint" />
                   </label>
 
                   <label class="flex flex-col gap-1.5">
                     <span class="text-xs font-medium text-gray-600">Orden de aparición</span>
-                    <input v-model.number="newInstructor.display_order" type="number" min="0"
+                    <input v-model.number="instructorForm.display_order" type="number" min="0"
                            class="border border-gray-200 rounded-xl px-3 py-2.5 text-sm outline-none focus:border-brand-mint" />
                   </label>
                 </div>
 
                 <div class="flex gap-2 mt-5">
-                  <button @click="createInstructor" :disabled="savingInstructor" class="btn-primary text-sm">
+                  <button @click="saveInstructor" :disabled="savingInstructor || !instructorForm.full_name" class="btn-primary text-sm disabled:opacity-60">
                     <IconLoader2 v-if="savingInstructor" :size="15" class="animate-spin" />
                     <IconCheck v-else :size="15" />
-                    {{ savingInstructor ? 'Guardando...' : 'Guardar instructora' }}
+                    {{ savingInstructor ? 'Guardando...' : (isCreatingInstructor ? 'Guardar instructora' : 'Guardar cambios') }}
                   </button>
-                  <button @click="showNewInstructor = false" class="btn-ghost text-sm">Cancelar</button>
+                  <button @click="closeInstructorForm" class="btn-ghost text-sm">Cancelar</button>
                 </div>
               </div>
 
               <!-- Lista -->
               <div v-if="instructorsLoading" class="p-8 text-center text-sm text-gray-400">Cargando...</div>
-              <div v-else-if="instructors.length === 0 && !showNewInstructor"
+              <div v-else-if="instructors.length === 0 && !showInstructorForm"
                    class="p-12 text-center text-sm text-gray-400">
                 <IconStar :size="32" class="mx-auto mb-3 opacity-20" />
                 Sin instructoras todavía. Crea la primera.
@@ -1490,11 +1891,225 @@ onMounted(() => switchSection('dashboard'))
                             class="transition-colors">
                       <component :is="inst.is_active ? IconToggleRight : IconToggleLeft" :size="26" />
                     </button>
+                    <button @click="startEditInstructor(inst)"
+                            class="p-1.5 rounded-lg hover:bg-emerald-50 hover:text-brand-teal transition-colors text-gray-400">
+                      <IconEdit :size="15" />
+                    </button>
                     <button @click="deleteInstructor(inst.id)"
                             class="p-1.5 rounded-lg hover:bg-red-50 hover:text-red-500 transition-colors text-gray-300">
                       <IconTrash :size="15" />
                     </button>
                   </div>
+                </div>
+              </div>
+            </div>
+          </template>
+
+          <!-- ── TIENDA (MATERIALES) ──────────────────────────────────── -->
+          <template v-if="activeSection === 'materials'">
+            <div>
+              <h2 class="font-display text-xl font-light text-gray-900">
+                <strong class="font-semibold">Tienda</strong> de materiales
+              </h2>
+              <p class="text-xs text-gray-400 mt-0.5">
+                PDFs y recursos descargables con vista previa gratuita.
+              </p>
+            </div>
+
+            <div class="card overflow-hidden">
+              <div class="flex items-center justify-between px-6 py-4 border-b border-gray-50">
+                <div class="flex items-center gap-2 text-sm font-semibold text-gray-900">
+                  <IconShoppingBag :size="17" class="text-brand-mint" /> Materiales ({{ materials.length }})
+                </div>
+                <div class="flex items-center gap-2">
+                  <button @click="startNewMaterial" class="btn-primary text-xs py-1.5 px-3">
+                    <IconPlus :size="14" /> Nuevo material
+                  </button>
+                  <button @click="loadMaterials" class="text-gray-400 hover:text-brand-teal transition-colors">
+                    <IconRefresh :size="16" />
+                  </button>
+                </div>
+              </div>
+
+              <div v-if="materialsLoading" class="p-8 text-center text-sm text-gray-400">Cargando...</div>
+              <div v-else-if="materials.length === 0" class="p-12 text-center text-sm text-gray-400">
+                <IconShoppingBag :size="32" class="mx-auto mb-3 opacity-20" />
+                Sin materiales todavía. Crea el primero.
+              </div>
+
+              <div v-else class="divide-y divide-gray-50">
+                <div v-for="m in materials" :key="m.id" class="flex items-center gap-4 px-6 py-4">
+                  <!-- Cover / PDF icon -->
+                  <div class="w-14 h-14 rounded-xl overflow-hidden flex-shrink-0 bg-gray-100 border border-gray-100 flex items-center justify-center">
+                    <img v-if="m.cover_url" :src="m.cover_url" class="w-full h-full object-cover" />
+                    <IconFileTypePdf v-else :size="22" class="text-gray-300" />
+                  </div>
+
+                  <div class="flex-1 min-w-0">
+                    <div class="text-sm font-semibold text-gray-900 truncate">{{ m.title }}</div>
+                    <div class="text-xs text-gray-400 mt-0.5 flex items-center gap-2 flex-wrap">
+                      <span>{{ fmtCOP(m.price) }}</span>
+                      <span v-if="m.page_count">· {{ m.page_count }} páginas</span>
+                      <span v-if="m.file_size_bytes">· {{ fmtBytes(m.file_size_bytes) }}</span>
+                      <span v-if="!m.file_path" class="text-amber-500 flex items-center gap-1">
+                        <IconAlertTriangle :size="12" /> Sin PDF cargado
+                      </span>
+                      <span v-else-if="m.preview_status === 'pending' || generatingPreviewId === m.id"
+                            class="text-amber-500 flex items-center gap-1">
+                        <IconLoader2 :size="12" class="animate-spin" /> Generando vista previa...
+                      </span>
+                      <span v-else-if="m.preview_status === 'error'" class="text-red-500 flex items-center gap-1">
+                        <IconAlertTriangle :size="12" /> Error al generar preview
+                        <button @click="generateMaterialPreview(m.id)" class="underline hover:no-underline">Reintentar</button>
+                      </span>
+                      <span v-else-if="m.preview_status === 'ready'" class="text-brand-teal flex items-center gap-1">
+                        <IconCheck :size="12" /> Preview lista ({{ m.preview_pages }} pág.)
+                      </span>
+                    </div>
+                  </div>
+
+                  <div class="flex items-center gap-2 flex-shrink-0">
+                    <button @click="toggleMaterial(m)" :title="m.is_active ? 'Desactivar' : 'Activar'"
+                            :class="['transition-colors', m.is_active ? 'text-brand-teal hover:text-red-400' : 'text-gray-300 hover:text-brand-teal']">
+                      <component :is="m.is_active ? IconToggleRight : IconToggleLeft" :size="26" />
+                    </button>
+                    <button @click="startEditMaterial(m)"
+                            class="p-1.5 rounded-lg hover:bg-emerald-50 hover:text-brand-teal transition-colors text-gray-400">
+                      <IconEdit :size="16" />
+                    </button>
+                    <button @click="deleteMaterial(m.id)"
+                            class="p-1.5 rounded-lg hover:bg-red-50 hover:text-red-500 transition-colors text-gray-400">
+                      <IconTrash :size="16" />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- ── Modal crear / editar material ───────────────────────── -->
+            <div v-if="showMaterialModal"
+                 class="fixed inset-0 bg-black/40 backdrop-blur-sm z-50 flex items-start justify-center
+                        overflow-y-auto px-4 py-10"
+                 @click.self="closeMaterialModal">
+              <div class="bg-white rounded-2xl shadow-2xl w-full max-w-lg">
+
+                <div class="flex items-center justify-between px-6 py-4 border-b border-gray-100">
+                  <h3 class="font-display text-lg font-light text-gray-900">
+                    {{ isCreatingMaterial ? 'Nuevo material' : 'Editar material' }}
+                  </h3>
+                  <button @click="closeMaterialModal" class="text-gray-400 hover:text-gray-600 transition-colors">
+                    <IconX :size="18" />
+                  </button>
+                </div>
+
+                <div class="px-6 py-5 flex flex-col gap-5">
+
+                  <!-- Portada -->
+                  <div>
+                    <div class="text-xs font-medium text-gray-600 mb-2">Imagen de portada</div>
+                    <label class="block cursor-pointer">
+                      <div :class="['relative rounded-xl overflow-hidden border-2 border-dashed transition-colors',
+                                    materialCoverPreview ? 'border-brand-mint/40' : 'border-gray-200 hover:border-brand-mint/40']">
+                        <img v-if="materialCoverPreview" :src="materialCoverPreview" class="w-full h-36 object-cover" />
+                        <div v-else class="w-full h-36 flex flex-col items-center justify-center gap-2">
+                          <IconPhoto :size="28" class="text-gray-300" />
+                          <span class="text-xs text-gray-400">Haz clic para subir imagen</span>
+                        </div>
+                      </div>
+                      <input type="file" accept="image/jpeg,image/png,image/webp"
+                             class="hidden" @change="onMaterialCoverChange" />
+                    </label>
+                  </div>
+
+                  <!-- PDF -->
+                  <div>
+                    <div class="text-xs font-medium text-gray-600 mb-2">Archivo PDF completo</div>
+                    <label class="flex items-center gap-3 border-2 border-dashed rounded-xl px-4 py-3.5 cursor-pointer
+                                  transition-colors border-gray-200 hover:border-brand-mint/40">
+                      <IconUpload :size="18" class="text-gray-300 flex-shrink-0" />
+                      <span class="text-xs text-gray-500 truncate flex-1">
+                        {{ materialPdfFile ? materialPdfFile.name : (materialPdfName ?? 'Selecciona un PDF') }}
+                      </span>
+                      <input type="file" accept="application/pdf" class="hidden" @change="onMaterialPdfChange" />
+                    </label>
+                    <p class="text-xs text-gray-300 mt-1.5">
+                      Al subir o reemplazar el PDF se genera automáticamente una vista previa con las primeras páginas.
+                    </p>
+                    <div v-if="!isCreatingMaterial && editingMaterial?.preview_status === 'error'"
+                         class="mt-2 flex items-center gap-2 text-xs text-red-500">
+                      <IconAlertTriangle :size="13" /> No se pudo generar la vista previa.
+                      <button @click="editingMaterial && generateMaterialPreview(editingMaterial.id)"
+                              class="underline hover:no-underline">Reintentar</button>
+                    </div>
+                  </div>
+
+                  <!-- Título -->
+                  <label class="flex flex-col gap-1.5">
+                    <span class="text-xs font-medium text-gray-600">Título</span>
+                    <input v-model="materialForm.title" type="text"
+                           class="border border-gray-200 rounded-xl px-3 py-2.5 text-sm outline-none focus:border-brand-mint" />
+                  </label>
+
+                  <!-- Descripción -->
+                  <label class="flex flex-col gap-1.5">
+                    <span class="text-xs font-medium text-gray-600">Descripción</span>
+                    <textarea v-model="materialForm.description" rows="3"
+                              class="border border-gray-200 rounded-xl px-3 py-2.5 text-sm outline-none
+                                     focus:border-brand-mint resize-none"></textarea>
+                  </label>
+
+                  <!-- Precio + Moneda -->
+                  <div class="grid grid-cols-2 gap-3">
+                    <label class="flex flex-col gap-1.5">
+                      <span class="text-xs font-medium text-gray-600">Precio</span>
+                      <div class="flex items-center border border-gray-200 rounded-xl px-3 py-2.5 gap-1.5 focus-within:border-brand-mint transition-colors">
+                        <IconCurrencyDollar :size="14" class="text-gray-300 flex-shrink-0" />
+                        <input v-model.number="materialForm.price" type="number" min="0"
+                               class="flex-1 text-sm outline-none w-0" />
+                      </div>
+                    </label>
+                    <label class="flex flex-col gap-1.5">
+                      <span class="text-xs font-medium text-gray-600">Moneda</span>
+                      <select v-model="materialForm.currency"
+                              class="border border-gray-200 rounded-xl px-3 py-2.5 text-sm outline-none focus:border-brand-mint bg-white">
+                        <option>COP</option>
+                        <option>USD</option>
+                        <option>EUR</option>
+                      </select>
+                    </label>
+                  </div>
+
+                  <!-- Páginas de preview + Estado -->
+                  <div class="grid grid-cols-2 gap-3">
+                    <label class="flex flex-col gap-1.5">
+                      <span class="text-xs font-medium text-gray-600">Páginas de vista previa</span>
+                      <input v-model.number="materialForm.preview_pages" type="number" min="1"
+                             class="border border-gray-200 rounded-xl px-3 py-2.5 text-sm outline-none focus:border-brand-mint" />
+                    </label>
+                    <div class="flex flex-col gap-1.5">
+                      <span class="text-xs font-medium text-gray-600">Estado</span>
+                      <button @click="materialForm.is_active = !materialForm.is_active"
+                              :class="['flex items-center gap-2 px-3 py-2.5 rounded-xl border text-sm font-medium transition-colors',
+                                       materialForm.is_active
+                                         ? 'border-brand-mint/40 bg-emerald-50 text-brand-teal'
+                                         : 'border-gray-200 bg-gray-50 text-gray-400']">
+                        <component :is="materialForm.is_active ? IconToggleRight : IconToggleLeft" :size="18" />
+                        {{ materialForm.is_active ? 'Activo' : 'Inactivo' }}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="px-6 py-4 border-t border-gray-50 flex gap-2">
+                  <button @click="saveMaterial" :disabled="savingMaterial || !materialForm.title"
+                          class="btn-primary flex-1 justify-center text-sm disabled:opacity-60">
+                    <IconLoader2 v-if="savingMaterial" :size="15" class="animate-spin" />
+                    <IconCheck v-else :size="15" />
+                    {{ savingMaterial ? 'Guardando...' : (isCreatingMaterial ? 'Crear material' : 'Guardar cambios') }}
+                  </button>
+                  <button @click="closeMaterialModal" class="btn-ghost text-sm px-4">
+                    Cancelar
+                  </button>
                 </div>
               </div>
             </div>

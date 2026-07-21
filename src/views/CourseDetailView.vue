@@ -1,9 +1,14 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, RouterLink } from 'vue-router'
-import { IconArrowLeft, IconCalendarEvent, IconUsers, IconBrandGoogle } from '@tabler/icons-vue'
+import { IconArrowLeft, IconCalendarEvent, IconUsers, IconBrandGoogle, IconCalendarOff } from '@tabler/icons-vue'
 import { useCoursesStore } from '@/stores/courses'
 import { useSubscriptionsStore } from '@/stores/subscriptions'
+import { supabase } from '@/lib/supabase'
+import ScheduleCalendar from '@/components/ui/ScheduleCalendar.vue'
+import type { Database } from '@/types/database'
+
+type Schedule = Database['public']['Tables']['course_schedules']['Row']
 
 const route = useRoute()
 const store = useCoursesStore()
@@ -11,6 +16,30 @@ const subs  = useSubscriptionsStore()
 
 const course = computed(() => store.getCourse(route.params.id as string))
 const isSubscribed = computed(() => subs.isSubscribed(route.params.id as string))
+
+const schedules        = ref<Schedule[]>([])
+const schedulesLoading = ref(true)
+const hasSchedule      = computed(() => schedules.value.length > 0)
+
+async function loadSchedules(courseId: string) {
+  if (!supabase) { schedulesLoading.value = false; return }
+  schedulesLoading.value = true
+  const { data } = await supabase
+    .from('course_schedules')
+    .select('*')
+    .eq('course_id', courseId)
+    .order('class_date')
+  schedules.value        = data ?? []
+  schedulesLoading.value = false
+}
+
+watch(() => route.params.id, (id) => { if (id) loadSchedules(id as string) }, { immediate: true })
+
+// Support landing here directly (bookmarked/shared link, page refresh),
+// not only via navigation from a page that already populated the store.
+onMounted(() => {
+  if (store.courses.length === 0) store.fetchCourses()
+})
 
 const levelLabel: Record<string, string> = {
   beginner: 'Básico', intermediate: 'Intermedio', advanced: 'Avanzado',
@@ -48,11 +77,20 @@ const levelLabel: Record<string, string> = {
           <span class="flex items-center gap-1.5"><IconUsers        :size="16" class="text-brand-mint" /> Grupos pequeños</span>
         </div>
 
+        <ScheduleCalendar v-if="!isSubscribed && hasSchedule" :schedules="schedules" class="mb-8" />
+
         <div v-if="isSubscribed" class="bg-emerald-50 border border-brand-mint/30 rounded-xl
                                          p-4 text-sm text-brand-teal font-medium text-center">
           Ya estás suscrita a este curso — <RouterLink to="/aula" class="underline">ir a mi Aula</RouterLink>
         </div>
-        <RouterLink v-else :to="`/checkout/${course.id}`">
+        <div v-else-if="!schedulesLoading && !hasSchedule"
+             class="border border-dashed border-amber-300 rounded-xl p-5 bg-amber-50/50
+                    text-center flex flex-col items-center gap-2">
+          <IconCalendarOff :size="22" class="text-amber-500" />
+          <p class="text-sm font-medium text-amber-700">Aún no hay horario de clases asignado para este curso.</p>
+          <p class="text-xs text-amber-600/80">No está disponible para inscripción todavía. Vuelve pronto.</p>
+        </div>
+        <RouterLink v-else-if="!schedulesLoading" :to="`/checkout/${course.id}`">
           <button class="btn-primary w-full justify-center">Suscribirme — ${{ course.price }} USD/mes</button>
         </RouterLink>
       </div>

@@ -21,6 +21,8 @@ import { useVocalAnalysis } from '@/composables/useVocalAnalysis'
 import { useClassPresence } from '@/composables/useClassPresence'
 import { optimizeImage } from '@/composables/useImageOptimizer'
 import { supabase } from '@/lib/supabase'
+import ScheduleCalendar from '@/components/ui/ScheduleCalendar.vue'
+import type { Database } from '@/types/database'
 
 const auth        = useAuthStore()
 const subs        = useSubscriptionsStore()
@@ -130,6 +132,7 @@ async function loadData(userId: string) {
     courseStore.fetchCourses(),
   ])
   subsInitialized.value = true
+  await loadCourseSchedules()
 
   if (!supabase) return
 
@@ -379,6 +382,102 @@ const upcomingSessions = computed(() =>
 const pastSessions = computed(() =>
   sessions.value.filter(s => new Date(s.starts_at) < new Date())
 )
+
+// ── Course schedules (calendar assigned by the admin per course) ─────────
+type CourseSchedule = Database['public']['Tables']['course_schedules']['Row'] & {
+  courses: { title: string } | null
+}
+
+const courseSchedules        = ref<CourseSchedule[]>([])
+const courseSchedulesLoading = ref(false)
+const expandedScheduleCourse = ref<string | null>(null)
+
+function todayISO() {
+  const d = new Date()
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
+async function loadCourseSchedules() {
+  if (!auth.user || !supabase) return
+  courseSchedulesLoading.value = true
+  const courseIds = subs.active.map((s: { course_id: string }) => s.course_id).filter(Boolean)
+  if (courseIds.length === 0) {
+    courseSchedules.value        = []
+    courseSchedulesLoading.value = false
+    return
+  }
+  const { data } = await supabase
+    .from('course_schedules')
+    .select('*, courses(title)')
+    .in('course_id', courseIds)
+    .order('class_date', { ascending: true })
+  courseSchedules.value        = (data ?? []) as unknown as CourseSchedule[]
+  courseSchedulesLoading.value = false
+}
+
+const upcomingCourseSchedules = computed(() =>
+  courseSchedules.value.filter(s => s.class_date >= todayISO())
+)
+
+function schedulesForCourse(courseId: string) {
+  return courseSchedules.value
+    .filter(s => s.course_id === courseId)
+    .map(s => ({ class_date: s.class_date, start_time: s.start_time, end_time: s.end_time }))
+}
+
+function toggleCourseSchedule(courseId: string) {
+  expandedScheduleCourse.value = expandedScheduleCourse.value === courseId ? null : courseId
+}
+
+function fmtScheduleTime(t: string) {
+  const [h, m] = t.split(':').map(Number)
+  return new Date(2000, 0, 1, h, m).toLocaleTimeString('es-CO', { hour: 'numeric', minute: '2-digit' })
+}
+
+function scheduleDay(iso: string) {
+  const [, , d] = iso.split('-').map(Number)
+  return String(d).padStart(2, '0')
+}
+
+function scheduleMonth(iso: string) {
+  const [y, m, d] = iso.split('-').map(Number)
+  return new Date(y, m - 1, d).toLocaleDateString('es-CO', { month: 'short' })
+}
+
+// Unified "what's next": the nearest of either a real Meet session or a
+// scheduled class date, whichever comes first — so the dashboard always
+// reflects the truth even before an admin has created a Meet-linked session.
+const nextClassInfo = computed(() => {
+  const sessionCandidate = upcomingSessions.value[0]
+    ? {
+        kind: 'session' as const,
+        date: new Date(upcomingSessions.value[0].starts_at),
+        title: upcomingSessions.value[0].courses?.title ?? 'Sesión',
+        day: sessionDay(upcomingSessions.value[0].starts_at),
+        month: sessionMonth(upcomingSessions.value[0].starts_at),
+        time: sessionTime(upcomingSessions.value[0].starts_at),
+        platform: platformLabel[upcomingSessions.value[0].platform] ?? upcomingSessions.value[0].platform,
+      }
+    : null
+
+  const s = upcomingCourseSchedules.value[0]
+  const scheduleCandidate = s
+    ? {
+        kind: 'schedule' as const,
+        date: new Date(`${s.class_date}T${s.start_time}`),
+        title: s.courses?.title ?? 'Clase',
+        day: scheduleDay(s.class_date),
+        month: scheduleMonth(s.class_date),
+        time: fmtScheduleTime(s.start_time),
+        platform: null as string | null,
+      }
+    : null
+
+  if (sessionCandidate && scheduleCandidate) {
+    return sessionCandidate.date <= scheduleCandidate.date ? sessionCandidate : scheduleCandidate
+  }
+  return sessionCandidate ?? scheduleCandidate
+})
 
 const liveClasses = computed(() => myGroupClasses.value.filter(gc => isLive(gc.id)))
 </script>
@@ -725,40 +824,46 @@ const liveClasses = computed(() => myGroupClasses.value.filter(gc => isLive(gc.i
                   <IconCalendarEvent :size="19" class="text-gray-400" />
                 </div>
                 <div>
-                  <div class="font-display text-2xl font-semibold text-gray-900 leading-none">Jun 17</div>
-                  <div class="text-xs text-gray-400 mt-1.5">Próxima sesión</div>
+                  <div class="font-display text-2xl font-semibold text-gray-900 leading-none">
+                    {{ nextClassInfo ? `${nextClassInfo.day} ${nextClassInfo.month}` : '—' }}
+                  </div>
+                  <div class="text-xs text-gray-400 mt-1.5">Próxima clase</div>
                 </div>
               </div>
             </div>
 
-            <!-- Upcoming session card -->
-            <div v-if="upcomingSessions.length > 0" class="card px-5 py-4 flex items-center gap-4">
+            <!-- Upcoming class card (real Meet session, or a scheduled class date) -->
+            <div v-if="nextClassInfo" class="card px-5 py-4 flex items-center gap-4">
               <div class="bg-emerald-50 border border-brand-mint/30 rounded-xl px-4 py-2.5
                           text-center flex-shrink-0">
                 <div class="font-display text-3xl font-light text-gray-900 leading-none">
-                  {{ sessionDay(upcomingSessions[0].starts_at) }}
+                  {{ nextClassInfo.day }}
                 </div>
                 <div class="text-[10px] uppercase tracking-wider text-brand-mint font-semibold mt-0.5">
-                  {{ sessionMonth(upcomingSessions[0].starts_at) }}
+                  {{ nextClassInfo.month }}
                 </div>
               </div>
               <div class="flex-1 min-w-0">
                 <div class="flex items-center gap-2 text-sm font-semibold text-gray-900 mb-1">
                   <IconCalendarEvent :size="15" class="text-brand-mint flex-shrink-0" />
-                  {{ upcomingSessions[0].courses?.title ?? 'Sesión' }}
+                  {{ nextClassInfo.title }}
                 </div>
                 <div class="flex flex-wrap gap-4 text-xs text-gray-400">
                   <span class="flex items-center gap-1">
-                    <IconClock :size="13" />{{ sessionTime(upcomingSessions[0].starts_at) }}
+                    <IconClock :size="13" />{{ nextClassInfo.time }}
                   </span>
-                  <span class="flex items-center gap-1">
-                    <IconBrandGoogle :size="13" />{{ platformLabel[upcomingSessions[0].platform] }}
+                  <span v-if="nextClassInfo.platform" class="flex items-center gap-1">
+                    <IconBrandGoogle :size="13" />{{ nextClassInfo.platform }}
+                  </span>
+                  <span v-else class="flex items-center gap-1 text-gray-300">
+                    Enlace de la clase pendiente de asignar
                   </span>
                 </div>
               </div>
-              <button @click="activeSection = 'sessions'" class="btn-dark text-xs flex-shrink-0">
+              <button @click="activeSection = nextClassInfo.kind === 'session' ? 'sessions' : 'courses'"
+                      class="btn-dark text-xs flex-shrink-0">
                 <IconExternalLink :size="14" />
-                Ver sesiones
+                {{ nextClassInfo.kind === 'session' ? 'Ver sesiones' : 'Ver mis cursos' }}
               </button>
             </div>
             <div v-else class="card px-5 py-4 flex items-center gap-4 border-dashed">
@@ -766,8 +871,8 @@ const liveClasses = computed(() => myGroupClasses.value.filter(gc => isLive(gc.i
                 <IconCalendarEvent :size="22" class="text-gray-300" />
               </div>
               <div class="flex-1 min-w-0">
-                <div class="text-sm font-semibold text-gray-900 mb-0.5">Sin sesiones próximas</div>
-                <div class="text-xs text-gray-400">Tu instructora programará sesiones pronto.</div>
+                <div class="text-sm font-semibold text-gray-900 mb-0.5">Sin clases próximas</div>
+                <div class="text-xs text-gray-400">Tu instructora programará clases pronto.</div>
               </div>
             </div>
 
@@ -1225,23 +1330,48 @@ const liveClasses = computed(() => myGroupClasses.value.filter(gc => isLive(gc.i
 
               <div v-else class="flex flex-col gap-3">
                 <div v-for="course in myCourses" :key="course.id"
-                     class="flex items-center gap-4 p-4 rounded-xl border border-gray-100
-                            hover:border-brand-mint/30 transition-colors bg-white">
-                  <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-50 to-teal-100
-                              flex items-center justify-center flex-shrink-0">
-                    <IconMusic :size="18" class="text-brand-teal" />
-                  </div>
-                  <div class="flex-1 min-w-0">
-                    <div class="text-sm font-semibold text-gray-900 truncate">{{ course.title }}</div>
-                    <div class="text-xs text-gray-400 mt-0.5">
-                      {{
-                        course.level === 'beginner' ? 'Básico'
-                        : course.level === 'intermediate' ? 'Intermedio'
-                        : 'Avanzado'
-                      }}
+                     class="rounded-xl border border-gray-100 hover:border-brand-mint/30 transition-colors bg-white overflow-hidden">
+                  <div class="flex items-center gap-4 p-4">
+                    <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-50 to-teal-100
+                                flex items-center justify-center flex-shrink-0">
+                      <IconMusic :size="18" class="text-brand-teal" />
                     </div>
+                    <div class="flex-1 min-w-0">
+                      <div class="text-sm font-semibold text-gray-900 truncate">{{ course.title }}</div>
+                      <div class="text-xs text-gray-400 mt-0.5 flex items-center gap-2 flex-wrap">
+                        <span>
+                          {{
+                            course.level === 'beginner' ? 'Básico'
+                            : course.level === 'intermediate' ? 'Intermedio'
+                            : 'Avanzado'
+                          }}
+                        </span>
+                        <template v-if="schedulesForCourse(course.id).length > 0">
+                          <span class="text-gray-200">·</span>
+                          <span class="text-brand-teal font-medium">
+                            {{ schedulesForCourse(course.id).length }}
+                            {{ schedulesForCourse(course.id).length === 1 ? 'clase programada' : 'clases programadas' }}
+                          </span>
+                        </template>
+                      </div>
+                    </div>
+                    <AppBadge variant="active">Activo</AppBadge>
+                    <button v-if="schedulesForCourse(course.id).length > 0"
+                            @click="toggleCourseSchedule(course.id)"
+                            class="text-xs font-medium text-brand-teal hover:underline flex items-center gap-1 flex-shrink-0">
+                      <IconCalendarEvent :size="14" />
+                      {{ expandedScheduleCourse === course.id ? 'Ocultar horario' : 'Ver horario' }}
+                    </button>
                   </div>
-                  <AppBadge variant="active">Activo</AppBadge>
+
+                  <div v-if="expandedScheduleCourse === course.id" class="border-t border-gray-50 p-4 bg-gray-50/40">
+                    <ScheduleCalendar :schedules="schedulesForCourse(course.id)" />
+                  </div>
+
+                  <div v-else-if="schedulesForCourse(course.id).length === 0"
+                       class="border-t border-gray-50 px-4 py-3 text-xs text-amber-600 bg-amber-50/40">
+                    Horario de clases aún no asignado para este curso.
+                  </div>
                 </div>
               </div>
             </div>

@@ -27,6 +27,22 @@ const router = createRouter({
       meta: { requiresAuth: true },
     },
     {
+      path: '/tienda',
+      name: 'tienda',
+      component: () => import('@/views/TiendaView.vue'),
+    },
+    {
+      path: '/tienda/:id',
+      name: 'material-detail',
+      component: () => import('@/views/MaterialDetailView.vue'),
+    },
+    {
+      path: '/tienda/:id/checkout',
+      name: 'material-checkout',
+      component: () => import('@/views/MaterialCheckoutView.vue'),
+      meta: { requiresAuth: true },
+    },
+    {
       path: '/aula',
       name: 'aula',
       component: () => import('@/views/AulaView.vue'),

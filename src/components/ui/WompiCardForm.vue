@@ -1,0 +1,180 @@
+<script setup lang="ts">
+import { computed, reactive, ref } from 'vue'
+import { IconLock, IconCheck, IconX, IconLoader2, IconShieldCheck } from '@tabler/icons-vue'
+import type { AcceptanceTokens, CardFields, ThreeDsChallenge, WompiChargeStatus } from '@/composables/useWompiCharge'
+
+const props = defineProps<{
+  amount: number
+  currency: string
+  status: WompiChargeStatus
+  error: string | null
+  acceptance: AcceptanceTokens | null
+  threeDs: ThreeDsChallenge | null
+}>()
+
+const emit = defineEmits<{
+  submit: [payload: CardFields]
+  retry: []
+}>()
+
+const currentYear = new Date().getFullYear()
+const years = Array.from({ length: 15 }, (_, i) => String(currentYear + i))
+const months = Array.from({ length: 12 }, (_, i) => String(i + 1).padStart(2, '0'))
+const installmentOptions = [1, 2, 3, 6, 9, 12]
+
+const form = reactive({
+  number: '',
+  cardHolder: '',
+  expMonth: months[0],
+  expYear: years[0],
+  cvc: '',
+  email: '',
+  installments: 1,
+})
+
+const acceptTerms = ref(false)
+const acceptPersonalData = ref(false)
+
+const cardNumberDisplay = computed({
+  get: () => form.number.replace(/(.{4})/g, '$1 ').trim(),
+  set: (value: string) => { form.number = value.replace(/\D/g, '').slice(0, 19) },
+})
+
+const isValid = computed(() =>
+  form.number.length >= 13 &&
+  form.cardHolder.trim().length >= 5 &&
+  form.cvc.length >= 3 &&
+  /^\S+@\S+\.\S+$/.test(form.email) &&
+  acceptTerms.value && acceptPersonalData.value &&
+  !!props.acceptance,
+)
+
+const busy = computed(() =>
+  props.status === 'tokenizing' || props.status === 'charging' || props.status === 'processing',
+)
+
+function onSubmit() {
+  if (!isValid.value || busy.value) return
+  emit('submit', { ...form })
+}
+</script>
+
+<template>
+  <div>
+    <form v-if="status === 'idle' || status === 'error'" class="flex flex-col gap-3" @submit.prevent="onSubmit">
+      <div>
+        <label class="text-xs font-medium text-gray-600 mb-1 block">Número de tarjeta</label>
+        <input v-model="cardNumberDisplay" type="text" inputmode="numeric" maxlength="23"
+               placeholder="4242 4242 4242 4242"
+               class="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm outline-none focus:border-brand-mint" />
+      </div>
+
+      <div>
+        <label class="text-xs font-medium text-gray-600 mb-1 block">Nombre del titular</label>
+        <input v-model="form.cardHolder" type="text" placeholder="Como aparece en la tarjeta"
+               class="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm outline-none focus:border-brand-mint" />
+      </div>
+
+      <div class="grid grid-cols-3 gap-2">
+        <div>
+          <label class="text-xs font-medium text-gray-600 mb-1 block">Mes</label>
+          <select v-model="form.expMonth"
+                  class="w-full border border-gray-200 rounded-xl px-2 py-2.5 text-sm outline-none focus:border-brand-mint">
+            <option v-for="m in months" :key="m" :value="m">{{ m }}</option>
+          </select>
+        </div>
+        <div>
+          <label class="text-xs font-medium text-gray-600 mb-1 block">Año</label>
+          <select v-model="form.expYear"
+                  class="w-full border border-gray-200 rounded-xl px-2 py-2.5 text-sm outline-none focus:border-brand-mint">
+            <option v-for="y in years" :key="y" :value="y">{{ y }}</option>
+          </select>
+        </div>
+        <div>
+          <label class="text-xs font-medium text-gray-600 mb-1 block">CVC</label>
+          <input v-model="form.cvc" type="text" inputmode="numeric" maxlength="4" placeholder="123"
+                 class="w-full border border-gray-200 rounded-xl px-2 py-2.5 text-sm outline-none focus:border-brand-mint" />
+        </div>
+      </div>
+
+      <div>
+        <label class="text-xs font-medium text-gray-600 mb-1 block">Correo electrónico</label>
+        <input v-model="form.email" type="email" placeholder="tu@correo.com"
+               class="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm outline-none focus:border-brand-mint" />
+      </div>
+
+      <div>
+        <label class="text-xs font-medium text-gray-600 mb-1 block">Cuotas</label>
+        <select v-model.number="form.installments"
+                class="w-full border border-gray-200 rounded-xl px-2 py-2.5 text-sm outline-none focus:border-brand-mint">
+          <option v-for="n in installmentOptions" :key="n" :value="n">
+            {{ n === 1 ? 'Pago de contado' : `${n} cuotas` }}
+          </option>
+        </select>
+      </div>
+
+      <div class="flex flex-col gap-2 mt-1">
+        <label class="flex items-start gap-2 text-xs text-gray-600 cursor-pointer">
+          <input v-model="acceptTerms" type="checkbox" class="mt-0.5 w-3.5 h-3.5 accent-brand-teal flex-shrink-0" />
+          <span>
+            Acepto los
+            <a v-if="acceptance" :href="acceptance.acceptanceTokenPermalink" target="_blank"
+               class="text-brand-teal hover:underline">términos y condiciones</a>
+            <span v-else>términos y condiciones</span> de Wompi.
+          </span>
+        </label>
+        <label class="flex items-start gap-2 text-xs text-gray-600 cursor-pointer">
+          <input v-model="acceptPersonalData" type="checkbox" class="mt-0.5 w-3.5 h-3.5 accent-brand-teal flex-shrink-0" />
+          <span>
+            Autorizo el
+            <a v-if="acceptance" :href="acceptance.personalAuthPermalink" target="_blank"
+               class="text-brand-teal hover:underline">tratamiento de mis datos personales</a>
+            <span v-else>tratamiento de mis datos personales</span>.
+          </span>
+        </label>
+      </div>
+
+      <button type="submit" :disabled="!isValid" class="btn-primary w-full justify-center mt-2 disabled:opacity-40">
+        <IconLock :size="15" /> Pagar ${{ amount.toLocaleString('es-CO') }} {{ currency }}
+      </button>
+
+      <p v-if="!acceptance" class="text-center text-xs text-gray-400">Cargando información de Wompi...</p>
+      <p v-if="status === 'error' && error" class="text-center text-xs text-red-500">{{ error }}</p>
+    </form>
+
+    <div v-else-if="status === 'tokenizing'" class="flex items-center justify-center gap-2 text-sm text-gray-500 py-6">
+      <IconLoader2 :size="16" class="animate-spin" /> Validando tarjeta...
+    </div>
+
+    <div v-else-if="status === 'charging'" class="flex items-center justify-center gap-2 text-sm text-gray-500 py-6">
+      <IconLoader2 :size="16" class="animate-spin" /> Enviando el pago...
+    </div>
+
+    <div v-else-if="status === 'processing'" class="flex flex-col items-center gap-3 py-4 w-full">
+      <!-- Requisito de marca de Mastercard: mostrar su badge de 3DS durante el paso de autenticación. -->
+      <div v-if="threeDs?.currentStep === 'AUTHENTICATION'"
+           class="flex items-center gap-1.5 text-[11px] font-semibold text-gray-500 uppercase tracking-wide">
+        <IconShieldCheck :size="14" /> Mastercard ID Check
+      </div>
+      <!-- Snippet de Wompi para el challenge 3D Secure: viene de nuestro propio backend (que a
+           su vez lo recibe de la API de Wompi), no de un usuario — por eso usamos srcdoc en vez
+           de v-html, para aislarlo en su propio documento en lugar de inyectarlo en el DOM. -->
+      <iframe v-if="threeDs?.html" :srcdoc="threeDs.html"
+              class="w-full border-0 rounded-xl" style="min-height: 420px" />
+      <div class="flex items-center gap-2 text-sm text-gray-500">
+        <IconLoader2 :size="16" class="animate-spin" /> Confirmando el pago con tu banco...
+      </div>
+    </div>
+
+    <div v-else-if="status === 'approved'" class="flex items-center justify-center gap-2 text-sm font-medium text-emerald-600 py-6">
+      <IconCheck :size="16" /> Pago aprobado
+    </div>
+
+    <div v-else-if="status === 'declined'" class="flex flex-col items-center gap-3 py-4">
+      <div class="flex items-center gap-2 text-sm font-medium text-red-500">
+        <IconX :size="16" /> El pago no fue aprobado.
+      </div>
+      <button class="btn-primary w-full justify-center" @click="emit('retry')">Intentar de nuevo</button>
+    </div>
+  </div>
+</template>
