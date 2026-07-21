@@ -180,6 +180,59 @@ export type Database = {
           },
         ]
       }
+      installments: {
+        Row: {
+          amount_in_cents: number
+          attempt_count: number
+          created_at: string
+          due_date: string
+          id: string
+          installment_number: number
+          last_attempt_at: string | null
+          paid_at: string | null
+          payment_plan_id: string
+          payment_reference: string | null
+          status: string
+          wompi_transaction_id: string | null
+        }
+        Insert: {
+          amount_in_cents: number
+          attempt_count?: number
+          created_at?: string
+          due_date: string
+          id?: string
+          installment_number: number
+          last_attempt_at?: string | null
+          paid_at?: string | null
+          payment_plan_id: string
+          payment_reference?: string | null
+          status?: string
+          wompi_transaction_id?: string | null
+        }
+        Update: {
+          amount_in_cents?: number
+          attempt_count?: number
+          created_at?: string
+          due_date?: string
+          id?: string
+          installment_number?: number
+          last_attempt_at?: string | null
+          paid_at?: string | null
+          payment_plan_id?: string
+          payment_reference?: string | null
+          status?: string
+          wompi_transaction_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "installments_payment_plan_id_fkey"
+            columns: ["payment_plan_id"]
+            isOneToOne: false
+            referencedRelation: "payment_plans"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       instructors: {
         Row: {
           bio: string | null
@@ -317,6 +370,50 @@ export type Database = {
           type?: string
         }
         Relationships: []
+      }
+      payment_plans: {
+        Row: {
+          created_at: string
+          currency: string
+          customer_email: string
+          id: string
+          installment_amount_cents: number
+          installments_count: number
+          status: string
+          subscription_id: string
+          wompi_payment_source_id: string | null
+        }
+        Insert: {
+          created_at?: string
+          currency?: string
+          customer_email: string
+          id?: string
+          installment_amount_cents: number
+          installments_count: number
+          status?: string
+          subscription_id: string
+          wompi_payment_source_id?: string | null
+        }
+        Update: {
+          created_at?: string
+          currency?: string
+          customer_email?: string
+          id?: string
+          installment_amount_cents?: number
+          installments_count?: number
+          status?: string
+          subscription_id?: string
+          wompi_payment_source_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "payment_plans_subscription_id_fkey"
+            columns: ["subscription_id"]
+            isOneToOne: false
+            referencedRelation: "subscriptions"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       profiles: {
         Row: {

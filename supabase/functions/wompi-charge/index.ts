@@ -3,6 +3,11 @@
 // transacción directamente en Wompi con la llave PRIVADA (por eso vive acá y no en el
 // navegador). El token de tarjeta llega ya generado por el cliente (tokenización directa
 // contra Wompi con la llave pública) — el número de tarjeta/CVC nunca pasan por aquí.
+//
+// Cuando el curso se paga a cuotas propias de EresVoz (installmentPlan > 1, solo cursos):
+// en vez de cobrar el total con el token de tarjeta, se crea una Fuente de Pago (Payment
+// Source) reutilizable en Wompi y se cobra únicamente la cuota 1 contra ella. Las cuotas
+// siguientes las cobra el cron wompi-installments-cron, reutilizando esa misma fuente.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 
 const SUPABASE_URL       = Deno.env.get('SUPABASE_URL')!
@@ -20,6 +25,28 @@ const corsHeaders = {
 async function sha256Hex(input: string): Promise<string> {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(input))
   return Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, '0')).join('')
+}
+
+function addMonths(date: Date, months: number): string {
+  const d = new Date(date.getTime())
+  d.setMonth(d.getMonth() + months)
+  return d.toISOString().slice(0, 10)
+}
+
+async function wompiRequest(path: string, body: Record<string, unknown>) {
+  const res  = await fetch(`${WOMPI_API_BASE}${path}`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${PRIVATE_KEY}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+  const json = await res.json()
+  if (!res.ok) {
+    const message = json?.error?.messages
+      ? JSON.stringify(json.error.messages)
+      : (json?.error?.reason ?? 'Wompi rechazó la solicitud')
+    throw new Error(message)
+  }
+  return json.data
 }
 
 Deno.serve(async (req) => {
@@ -43,6 +70,7 @@ Deno.serve(async (req) => {
     const {
       type, itemId, cardToken, customerEmail, customerName,
       acceptanceToken, acceptPersonalAuth, installments, browserInfo,
+      installmentPlan, // número de cuotas propias de EresVoz — solo válido para type === 'course'
       threeDsAuthType, // solo tiene efecto en sandbox (Wompi lo ignora en producción); úsalo
                        // para forzar un escenario de prueba (ej. "challenge_v2"), nunca en el
                        // flujo real de un usuario.
@@ -56,11 +84,14 @@ Deno.serve(async (req) => {
     if (!acceptanceToken || !acceptPersonalAuth) {
       throw new Error('Debes aceptar los términos y el tratamiento de datos personales')
     }
-    // browser_info es obligatorio siempre que is_three_ds sea true, en cualquier ambiente.
     if (!browserInfo || typeof browserInfo !== 'object') {
       throw new Error('Falta información del navegador para la autenticación 3D Secure')
     }
     const installmentsNum = Math.max(1, Number(installments) || 1)
+    const installmentPlanNum = Math.max(1, Number(installmentPlan) || 1)
+    if (installmentPlanNum > 1 && type !== 'course') {
+      throw new Error('Las cuotas propias solo aplican a cursos')
+    }
 
     const admin = createClient(SUPABASE_URL, SERVICE_ROLE_KEY)
 
@@ -73,41 +104,36 @@ Deno.serve(async (req) => {
       .single()
     if (itemError || !item) throw new Error('Recurso no encontrado')
 
-    const reference     = `${type}-${itemId}-${crypto.randomUUID()}`
-    const amountInCents  = Math.round(Number(item.price) * 100)
-    const currency       = item.currency
+    const totalAmountInCents = Math.round(Number(item.price) * 100)
+    const currency           = item.currency
 
-    const purchaseTable = type === 'course' ? 'subscriptions' : 'material_purchases'
-    if (type === 'course') {
-      const { error: insertError } = await admin.from('subscriptions').insert({
-        user_id: user.id, course_id: itemId, status: 'pending', payment_reference: reference,
-      })
-      if (insertError) throw new Error(insertError.message)
-    } else {
-      // material_purchases tiene una constraint única (user_id, material_id): un reintento
-      // de pago (p.ej. tras un rechazo) debe reescribir la misma fila, no insertar otra.
-      const { error: upsertError } = await admin.from('material_purchases').upsert(
-        {
-          user_id: user.id, material_id: itemId, status: 'pending',
-          payment_reference: reference, wompi_transaction_id: null,
-        },
-        { onConflict: 'user_id,material_id' },
-      )
-      if (upsertError) throw new Error(upsertError.message)
-    }
+    // ── Camino simple: pago único (materiales, o curso sin cuotas) ──────────────────────
+    if (installmentPlanNum === 1) {
+      const reference = `${type}-${itemId}-${crypto.randomUUID()}`
 
-    const signature = await sha256Hex(`${reference}${amountInCents}${currency}${INTEGRITY_SECRET}`)
+      if (type === 'course') {
+        const { error: insertError } = await admin.from('subscriptions').insert({
+          user_id: user.id, course_id: itemId, status: 'pending', payment_reference: reference,
+        })
+        if (insertError) throw new Error(insertError.message)
+      } else {
+        // material_purchases tiene una constraint única (user_id, material_id): un reintento
+        // de pago (p.ej. tras un rechazo) debe reescribir la misma fila, no insertar otra.
+        const { error: upsertError } = await admin.from('material_purchases').upsert(
+          {
+            user_id: user.id, material_id: itemId, status: 'pending',
+            payment_reference: reference, wompi_transaction_id: null,
+          },
+          { onConflict: 'user_id,material_id' },
+        )
+        if (upsertError) throw new Error(upsertError.message)
+      }
 
-    const wompiRes = await fetch(`${WOMPI_API_BASE}/transactions`, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${PRIVATE_KEY}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
+      const signature = await sha256Hex(`${reference}${totalAmountInCents}${currency}${INTEGRITY_SECRET}`)
+      const transaction = await wompiRequest('/transactions', {
         acceptance_token:     acceptanceToken,
         accept_personal_auth: acceptPersonalAuth,
-        amount_in_cents:      amountInCents,
+        amount_in_cents:      totalAmountInCents,
         currency,
         customer_email:       customerEmail,
         reference,
@@ -115,51 +141,107 @@ Deno.serve(async (req) => {
         is_three_ds: true,
         ...(threeDsAuthType ? { three_ds_auth_type: threeDsAuthType } : {}),
         customer_data: { full_name: customerName, browser_info: browserInfo },
-        payment_method: {
-          type: 'CARD',
-          installments: installmentsNum,
-          token: cardToken,
-        },
-      }),
-    })
+        payment_method: { type: 'CARD', installments: installmentsNum, token: cardToken },
+      })
 
-    const wompiBody = await wompiRes.json()
-    if (!wompiRes.ok) {
-      const message = wompiBody?.error?.messages
-        ? JSON.stringify(wompiBody.error.messages)
-        : (wompiBody?.error?.reason ?? 'Wompi rechazó la solicitud')
-      throw new Error(message)
+      const purchaseTable = type === 'course' ? 'subscriptions' : 'material_purchases'
+      await admin.from(purchaseTable)
+        .update({ wompi_transaction_id: transaction.id })
+        .eq('payment_reference', reference)
+
+      return respondWithTransaction(reference, transaction)
     }
 
-    const transaction = wompiBody.data
-    const extra       = transaction?.payment_method?.extra
-    const threeDs = extra?.three_ds_auth
-      ? {
-          currentStep:       extra.three_ds_auth.current_step,
-          currentStepStatus: extra.three_ds_auth.current_step_status,
-          // El HTML llega con entidades escapadas (ej. &amp;lt;) — se decodifica en el cliente
-          // antes de usarlo como srcdoc de un iframe.
-          html: extra.three_ds_auth.three_ds_method_data ?? null,
-        }
-      : null
+    // ── Camino a cuotas propias (solo cursos) ────────────────────────────────────────────
+    const { data: subscription, error: subError } = await admin.from('subscriptions')
+      .insert({ user_id: user.id, course_id: itemId, status: 'pending', payment_reference: null })
+      .select('id')
+      .single()
+    if (subError || !subscription) throw new Error(subError?.message ?? 'No se pudo iniciar la suscripción')
 
-    // Guardamos el id de transacción desde ya (aunque el estado final sigue llegando
-    // solo por wompi-webhook) para poder rastrear/soportar el pago mientras está pending.
-    await admin.from(purchaseTable)
+    // Los tokens de aceptación solo se piden una vez, al crear la fuente de pago — las
+    // cuotas siguientes (cobradas por el cron) reutilizan la fuente sin volver a pedirlos.
+    const paymentSource = await wompiRequest('/payment_sources', {
+      type: 'CARD',
+      token: cardToken,
+      customer_email: customerEmail,
+      acceptance_token: acceptanceToken,
+      accept_personal_auth: acceptPersonalAuth,
+    })
+
+    const baseCents      = Math.floor(totalAmountInCents / installmentPlanNum)
+    const remainderCents = totalAmountInCents - baseCents * installmentPlanNum
+
+    const { data: plan, error: planError } = await admin.from('payment_plans').insert({
+      subscription_id:          subscription.id,
+      wompi_payment_source_id:  String(paymentSource.id),
+      installments_count:       installmentPlanNum,
+      installment_amount_cents: baseCents,
+      customer_email:           customerEmail,
+      currency,
+      status: 'active',
+    }).select('id').single()
+    if (planError || !plan) throw new Error(planError?.message ?? 'No se pudo crear el plan de cuotas')
+
+    const today = new Date()
+    const firstReference = `installment-${itemId}-1-${crypto.randomUUID()}`
+    const installmentRows = Array.from({ length: installmentPlanNum }, (_, i) => ({
+      payment_plan_id:    plan.id,
+      installment_number: i + 1,
+      due_date:           addMonths(today, i),
+      amount_in_cents:    i === installmentPlanNum - 1 ? baseCents + remainderCents : baseCents,
+      status:             'pending',
+      payment_reference:  i === 0 ? firstReference : null,
+    }))
+    const { error: installmentsError } = await admin.from('installments').insert(installmentRows)
+    if (installmentsError) throw new Error(installmentsError.message)
+
+    const firstAmount = installmentRows[0].amount_in_cents
+    const signature = await sha256Hex(`${firstReference}${firstAmount}${currency}${INTEGRITY_SECRET}`)
+    const transaction = await wompiRequest('/transactions', {
+      amount_in_cents: firstAmount,
+      currency,
+      customer_email:  customerEmail,
+      reference:       firstReference,
+      signature,
+      payment_source_id: paymentSource.id,
+      recurrent: true,
+      is_three_ds: true,
+      ...(threeDsAuthType ? { three_ds_auth_type: threeDsAuthType } : {}),
+      customer_data: { full_name: customerName, browser_info: browserInfo },
+      payment_method: { installments: 1 },
+    })
+
+    await admin.from('installments')
       .update({ wompi_transaction_id: transaction.id })
-      .eq('payment_reference', reference)
+      .eq('payment_reference', firstReference)
 
-    return new Response(
-      JSON.stringify({
-        reference,
-        transactionId: transaction.id,
-        status: transaction.status,
-        threeDs,
-      }),
-      { headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
-    )
+    return respondWithTransaction(firstReference, transaction)
   } catch (e) {
     const message = e instanceof Error ? e.message : 'Error inesperado'
     return new Response(JSON.stringify({ error: message }), { status: 400, headers: corsHeaders })
   }
 })
+
+function respondWithTransaction(reference: string, transaction: Record<string, unknown>) {
+  const extra = (transaction.payment_method as Record<string, unknown> | undefined)?.extra as
+    Record<string, unknown> | undefined
+  const auth = extra?.three_ds_auth as Record<string, unknown> | undefined
+  const threeDs = auth
+    ? {
+        currentStep:       auth.current_step,
+        currentStepStatus: auth.current_step_status,
+        html:              auth.three_ds_method_data ?? null,
+      }
+    : null
+
+  return new Response(
+    JSON.stringify({
+      reference,
+      transactionId: transaction.id,
+      status: transaction.status,
+      threeDs,
+    }),
+    { headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
+  )
+}
