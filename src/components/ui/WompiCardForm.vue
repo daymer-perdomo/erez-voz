@@ -45,13 +45,38 @@ function planLabel(n: number) {
 const acceptTerms = ref(false)
 const acceptPersonalData = ref(false)
 
-const cardNumberDisplay = computed({
-  get: () => form.number.replace(/(.{4})/g, '$1 ').trim(),
-  set: (value: string) => { form.number = value.replace(/\D/g, '').slice(0, 19) },
-})
+// Longitud real del PAN según el prefijo (BIN) — sin esto, el campo dejaba seguir escribiendo
+// hasta 19 dígitos sin importar la marca detectada (ej. una Visa que empieza en 4 son 16, no 19).
+function cardDigitLength(digits: string): number {
+  if (/^3[47]/.test(digits)) return 15 // Amex
+  if (/^3(?:0[0-5]|[68])/.test(digits)) return 14 // Diners Club
+  return 16 // Visa, Mastercard, Discover, JCB y el resto — el caso común
+}
+
+function formatCardNumber(digits: string): string {
+  return digits.replace(/(.{4})/g, '$1 ').trim()
+}
+
+const cardNumberDisplay = ref('')
+
+// No usamos v-model con un computed get/set acá a propósito: cuando el recorte a
+// cardDigitLength() deja el string resultante IGUAL al que ya había antes de la tecla de más
+// (ej. sigues escribiendo después del dígito 16 de una Visa), Vue no siempre fuerza la
+// reescritura del `value` nativo del input si el valor ligado "no cambió" — el navegador se
+// queda mostrando lo que él mismo insertó de más, aunque `form.number` sí quede bien recortado
+// por dentro. Fijar `target.value` a mano en cada tecla evita depender de esa detección de
+// cambios y garantiza que lo que se ve siempre sea exactamente lo que se va a enviar.
+function onCardNumberInput(e: Event) {
+  const target = e.target as HTMLInputElement
+  const digits = target.value.replace(/\D/g, '').slice(0, cardDigitLength(target.value.replace(/\D/g, '')))
+  form.number = digits
+  const formatted = formatCardNumber(digits)
+  cardNumberDisplay.value = formatted
+  target.value = formatted
+}
 
 const isValid = computed(() =>
-  form.number.length >= 13 &&
+  form.number.length === cardDigitLength(form.number) &&
   form.cardHolder.trim().length >= 5 &&
   form.cvc.length >= 3 &&
   /^\S+@\S+\.\S+$/.test(form.email) &&
@@ -74,7 +99,7 @@ function onSubmit() {
     <form v-if="status === 'idle' || status === 'error'" class="flex flex-col gap-3" @submit.prevent="onSubmit">
       <div>
         <label class="text-xs font-medium text-gray-600 mb-1 block">Número de tarjeta</label>
-        <input v-model="cardNumberDisplay" type="text" inputmode="numeric" maxlength="23"
+        <input :value="cardNumberDisplay" @input="onCardNumberInput" type="text" inputmode="numeric" maxlength="23"
                placeholder="4242 4242 4242 4242"
                class="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm outline-none focus:border-brand-mint" />
       </div>

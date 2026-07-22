@@ -1,12 +1,11 @@
-import { ref } from 'vue'
-import type { RealtimeChannel } from '@supabase/supabase-js'
+import { ref, watch } from 'vue'
 import { supabase } from '@/lib/supabase'
+import { usePurchaseResolution, type PurchaseTable } from './usePurchaseResolution'
 
 export type WompiChargeStatus =
   | 'idle' | 'tokenizing' | 'charging' | 'processing' | 'approved' | 'declined' | 'error'
 
 type ItemType = 'course' | 'material'
-type PurchaseTable = 'subscriptions' | 'material_purchases'
 
 export interface AcceptanceTokens {
   acceptanceToken: string
@@ -74,9 +73,15 @@ export function useWompiCharge(type: ItemType) {
   const error       = ref<string | null>(null)
   const threeDs     = ref<ThreeDsChallenge | null>(null)
   const acceptance  = ref<AcceptanceTokens | null>(null)
-  let channel: RealtimeChannel | null = null
   let pollTimer: ReturnType<typeof setTimeout> | null = null
-  let statusPollTimer: ReturnType<typeof setTimeout> | null = null
+
+  const resolution = usePurchaseResolution(table, successStatus)
+  watch(resolution.status, (value) => {
+    if (value === 'approved' || value === 'declined') {
+      status.value = value
+      stopPolling()
+    }
+  })
 
   async function fetchAcceptanceTokens() {
     const publicKey = import.meta.env.VITE_WOMPI_PUBLIC_KEY as string | undefined
@@ -97,70 +102,11 @@ export function useWompiCharge(type: ItemType) {
     }
   }
 
-  function stopWatching() {
-    if (channel && supabase) {
-      supabase.removeChannel(channel)
-      channel = null
-    }
-  }
-
   function stopPolling() {
     if (pollTimer !== null) {
       clearTimeout(pollTimer)
       pollTimer = null
     }
-  }
-
-  function stopStatusPolling() {
-    if (statusPollTimer !== null) {
-      clearTimeout(statusPollTimer)
-      statusPollTimer = null
-    }
-  }
-
-  function resolveStatus(newStatus: string) {
-    status.value = newStatus === successStatus ? 'approved' : 'declined'
-    stopWatching()
-    stopPolling()
-    stopStatusPolling()
-  }
-
-  // Para cursos escuchamos por el id de la suscripción, no por payment_reference: en el
-  // camino a cuotas propias esa columna queda en null a propósito (la referencia real vive
-  // en la fila de la cuota), así que filtrar por ella nunca dispararía el cambio.
-  function watchRow(filterColumn: 'id' | 'payment_reference', filterValue: string) {
-    if (!supabase) return
-    stopWatching()
-    channel = supabase
-      .channel(`wompi-${filterValue}`)
-      .on(
-        'postgres_changes',
-        { event: 'UPDATE', schema: 'public', table, filter: `${filterColumn}=eq.${filterValue}` },
-        (payload) => {
-          const newStatus = (payload.new as { status: string }).status
-          if (newStatus === 'pending') return
-          resolveStatus(newStatus)
-        },
-      )
-      .subscribe()
-  }
-
-  // Respaldo del Realtime: el webhook de Wompi puede confirmar el pago (y actualizar la fila)
-  // antes de que la suscripción de Realtime del navegador termine de activarse — si eso pasa,
-  // el evento se pierde para siempre y nunca sabríamos que ya terminó. Este polling consulta
-  // la fila directamente cada 2s como red de seguridad, sin importar si Realtime lo detectó.
-  function pollPurchaseStatus(filterColumn: 'id' | 'payment_reference', filterValue: string, attemptsLeft = 45) {
-    statusPollTimer = setTimeout(async () => {
-      if (status.value !== 'processing' || attemptsLeft <= 0 || !supabase) return
-      try {
-        const { data } = await supabase.from(table).select('status').eq(filterColumn, filterValue).maybeSingle()
-        if (data && data.status !== 'pending') {
-          resolveStatus(data.status)
-          return
-        }
-      } catch { /* seguimos intentando; el resultado real siempre llega por wompi-webhook */ }
-      pollPurchaseStatus(filterColumn, filterValue, attemptsLeft - 1)
-    }, 2000)
   }
 
   // El objeto three_ds_auth NO siempre viene en la respuesta inmediata de wompi-charge —
@@ -267,23 +213,20 @@ export function useWompiCharge(type: ItemType) {
       status.value = 'processing'
       const filterColumn = data.subscriptionId ? 'id' : 'payment_reference'
       const filterValue  = data.subscriptionId ?? data.reference
-      watchRow(filterColumn, filterValue)
-      pollPurchaseStatus(filterColumn, filterValue)
+      resolution.startWaiting(filterColumn, filterValue)
       // Arranca siempre, así el challenge no haya llegado todavía en la respuesta inicial.
       pollThreeDsChallenge(data.transactionId)
     } catch (e) {
       status.value = 'error'
       error.value  = e instanceof Error ? e.message : 'Error al procesar el pago.'
-      stopWatching()
+      resolution.stopAll()
       stopPolling()
-      stopStatusPolling()
     }
   }
 
   function reset() {
-    stopWatching()
+    resolution.stopAll()
     stopPolling()
-    stopStatusPolling()
     status.value  = 'idle'
     error.value   = null
     threeDs.value = null

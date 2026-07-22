@@ -9,6 +9,10 @@
 // Source) reutilizable en Wompi y se cobra únicamente la cuota 1 contra ella. Las cuotas
 // siguientes las cobra el cron wompi-installments-cron, reutilizando esa misma fuente.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import {
+  assertNoActiveOrPendingSubscription, assertMaterialNotAlreadyOwned,
+  DUPLICATE_SUBSCRIPTION_MESSAGE,
+} from '../_shared/purchase-guards.ts'
 
 const SUPABASE_URL       = Deno.env.get('SUPABASE_URL')!
 const ANON_KEY           = Deno.env.get('SUPABASE_ANON_KEY')!
@@ -31,53 +35,6 @@ function addMonths(date: Date, months: number): string {
   const d = new Date(date.getTime())
   d.setMonth(d.getMonth() + months)
   return d.toISOString().slice(0, 10)
-}
-
-const DUPLICATE_SUBSCRIPTION_MESSAGE = 'Ya tienes un pago activo o en proceso para este curso.'
-const PENDING_RETRY_WINDOW_MS = 15 * 60 * 1000 // una fila 'pending' más vieja que esto se considera abandonada
-
-// Un mismo usuario no puede tener dos suscripciones activas o en proceso para el mismo
-// curso a la vez — hay además un índice único parcial en la base (defensa contra la carrera
-// de un doble clic simultáneo); esto solo da un mensaje amigable en el caso común.
-async function assertNoActiveOrPendingSubscription(admin: ReturnType<typeof createClient>, userId: string, courseId: string) {
-  const { data: existing } = await admin
-    .from('subscriptions')
-    .select('id, status, created_at')
-    .eq('user_id', userId)
-    .eq('course_id', courseId)
-    .in('status', ['active', 'pending'])
-    .order('created_at', { ascending: false })
-    .limit(1)
-    .maybeSingle()
-
-  if (!existing) return
-
-  if (existing.status === 'active') throw new Error(DUPLICATE_SUBSCRIPTION_MESSAGE)
-
-  const ageMs = Date.now() - new Date(existing.created_at).getTime()
-  if (ageMs < PENDING_RETRY_WINDOW_MS) {
-    throw new Error('Ya tienes un pago en proceso para este curso — espera unos minutos e intenta de nuevo.')
-  }
-
-  // El intento anterior parece abandonado (más de 15 minutos sin resolver, el webhook
-  // nunca llegó) — lo cerramos para no dejarlo huérfano y permitir un intento nuevo.
-  await admin.from('subscriptions').update({ status: 'error' }).eq('id', existing.id)
-}
-
-const DUPLICATE_MATERIAL_MESSAGE = 'Ya compraste este material.'
-
-// Un material con status 'completed' no debe poder revertirse a 'pending' por un reintento
-// de cobro — el upsert de abajo sobrescribiría el status y el acceso al archivo (ligado a
-// status='completed' vía owns_material()/RLS) se revocaría de inmediato.
-async function assertMaterialNotAlreadyOwned(admin: ReturnType<typeof createClient>, userId: string, materialId: string) {
-  const { data: existing } = await admin
-    .from('material_purchases')
-    .select('status')
-    .eq('user_id', userId)
-    .eq('material_id', materialId)
-    .maybeSingle()
-
-  if (existing?.status === 'completed') throw new Error(DUPLICATE_MATERIAL_MESSAGE)
 }
 
 function isDuplicateKeyError(e: unknown): boolean {

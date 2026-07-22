@@ -5,7 +5,7 @@
 // Arial para el cuerpo, aproximando Inter) — misma paleta de marca (#9AE4D3 / #5A7B74).
 const RESEND_API_KEY = Deno.env.get('RESEND_API_KEY')
 const FROM_EMAIL     = Deno.env.get('RESEND_FROM_EMAIL') ?? 'EresVoz <no-reply@eresvoz.online>'
-const APP_URL         = Deno.env.get('APP_URL') ?? 'https://eresvoz.co'
+const APP_URL         = Deno.env.get('APP_URL') ?? 'https://eresvoz.online'
 
 const BRAND = { mint: '#9AE4D3', teal: '#5A7B74', dark: '#0f0f0f' }
 

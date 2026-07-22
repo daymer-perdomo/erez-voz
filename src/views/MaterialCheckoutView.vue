@@ -1,32 +1,58 @@
 <script setup lang="ts">
-import { computed, onMounted, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter, RouterLink } from 'vue-router'
 import { IconArrowLeft, IconLock } from '@tabler/icons-vue'
 import { useMaterialsStore } from '@/stores/materials'
 import { useWompiCharge, type CardFields } from '@/composables/useWompiCharge'
+import { usePaypalCharge } from '@/composables/usePaypalCharge'
 import WompiCardForm from '@/components/ui/WompiCardForm.vue'
+import PaypalButtonForm from '@/components/ui/PaypalButtonForm.vue'
 
 const route  = useRoute()
 const router = useRouter()
 const store  = useMaterialsStore()
 
 const material = computed(() => store.getMaterial(route.params.id as string))
+
 const { status, error, threeDs, acceptance, fetchAcceptanceTokens, charge, reset } = useWompiCharge('material')
+const {
+  status: paypalStatus, error: paypalError, createOrder: paypalCreateOrder,
+  onApprove: paypalOnApprove, reset: resetPaypal,
+} = usePaypalCharge('material')
+
+const selectedProvider = ref<'wompi' | 'paypal'>('wompi')
+
+// El resumen del material muestra el precio en la moneda de la pasarela elegida — cambia
+// junto con el selector, en vez de quedarse siempre en COP aunque se pague con PayPal.
+const displayedPrice = computed(() => {
+  if (!material.value) return ''
+  if (selectedProvider.value === 'paypal' && material.value.price_usd != null) {
+    return `$${material.value.price_usd.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD`
+  }
+  return `$${material.value.price.toLocaleString('es-CO')}`
+})
 
 onMounted(async () => {
   if (store.materials.length === 0) await store.fetchMaterials()
   fetchAcceptanceTokens()
 })
 
-watch(status, (value) => {
-  if (value === 'approved' && material.value) {
-    const materialId = material.value.id
-    setTimeout(() => router.push(`/tienda/${materialId}`), 1800)
-  }
-})
+function goToMaterial() {
+  if (!material.value) return
+  const materialId = material.value.id
+  setTimeout(() => router.push(`/tienda/${materialId}`), 1800)
+}
+
+watch(status, (value) => { if (value === 'approved') goToMaterial() })
+watch(paypalStatus, (value) => { if (value === 'approved') goToMaterial() })
 
 function onSubmit(card: CardFields) {
   if (material.value) charge(material.value.id, card)
+}
+
+function onPaypalCreateOrder(_installmentPlan: number, resolve: (orderId: string) => void, reject: (err: unknown) => void) {
+  if (!material.value) { reject(new Error('Material no encontrado')); return }
+  paypalCreateOrder(material.value.id).then(resolve, reject)
 }
 </script>
 
@@ -53,11 +79,32 @@ function onSubmit(card: CardFields) {
             <div class="text-xs text-gray-400 mt-0.5">Compra única · descarga permanente</div>
           </div>
           <div class="font-display text-2xl font-light text-gray-900">
-            ${{ material.price.toLocaleString('es-CO') }}
+            {{ displayedPrice }}
           </div>
         </div>
 
+        <p v-if="material.price_usd != null" class="text-xs font-medium text-gray-500 mb-2">Elige cómo pagar</p>
+        <div v-if="material.price_usd != null" class="grid grid-cols-2 gap-3 mb-5">
+          <button type="button"
+                  class="flex items-center justify-center py-4 rounded-xl border-2 transition-all duration-150"
+                  :class="selectedProvider === 'wompi'
+                    ? 'bg-white border-brand-mint shadow-md shadow-brand-mint/10'
+                    : 'bg-gray-50 border-transparent opacity-50 grayscale hover:opacity-80 hover:bg-white'"
+                  @click="selectedProvider = 'wompi'">
+            <img src="/assets/pasarelas/wompi.webp" alt="Pagar con Wompi" class="h-10 w-auto object-contain" />
+          </button>
+          <button type="button"
+                  class="flex items-center justify-center py-4 rounded-xl border-2 transition-all duration-150"
+                  :class="selectedProvider === 'paypal'
+                    ? 'bg-white border-brand-mint shadow-md shadow-brand-mint/10'
+                    : 'bg-gray-50 border-transparent opacity-50 grayscale hover:opacity-80 hover:bg-white'"
+                  @click="selectedProvider = 'paypal'">
+            <img src="/assets/pasarelas/paypal.webp" alt="Pagar con PayPal" class="h-10 w-auto object-contain" />
+          </button>
+        </div>
+
         <WompiCardForm
+          v-if="selectedProvider === 'wompi'"
           :amount="material.price"
           :currency="material.currency"
           :status="status"
@@ -67,9 +114,19 @@ function onSubmit(card: CardFields) {
           @submit="onSubmit"
           @retry="reset"
         />
+        <PaypalButtonForm
+          v-else
+          :amount-usd="material.price_usd!"
+          :status="paypalStatus"
+          :error="paypalError"
+          @create-order="onPaypalCreateOrder"
+          @approve="paypalOnApprove"
+          @retry="resetPaypal"
+        />
 
         <p class="text-center text-xs text-gray-400 mt-4 flex items-center justify-center gap-1">
-          <IconLock :size="12" /> Pago procesado de forma segura por Wompi
+          <IconLock :size="12" />
+          Pago procesado de forma segura por {{ selectedProvider === 'wompi' ? 'Wompi' : 'PayPal' }}
         </p>
       </div>
 

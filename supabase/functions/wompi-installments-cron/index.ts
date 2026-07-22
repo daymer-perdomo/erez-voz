@@ -3,11 +3,19 @@
 // al día (ver migración del cron) y decide, por cada cuota vencida de un plan activo:
 //   - si ya se agotaron los reintentos (5 intentos): marca la cuota `overdue`, el plan y la
 //     suscripción `defaulted` (pierde acceso), y avisa por correo.
-//   - si no: cobra vía la Fuente de Pago guardada (`payment_source_id` + `recurrent: true`),
-//     sin 3D Secure ni browser_info — es un cobro iniciado por el comercio, no por el usuario
-//     presente en un navegador. El resultado real, como siempre, lo resuelve wompi-webhook.
+//   - si no: cobra según el proveedor del plan.
+//
+// A pesar del nombre (quedó de cuando solo existía Wompi), este cron cobra las cuotas de
+// AMBOS proveedores — no se renombró para no tener que tocar la URL ya registrada en
+// cron.job. Wompi cobra vía la Fuente de Pago guardada (`payment_source_id` + `recurrent:
+// true`), sin 3D Secure ni browser_info — es un cobro iniciado por el comercio. PayPal cobra
+// vía su Vault (`paypal_vault_id`): a diferencia de Wompi, la respuesta de PayPal es
+// síncrona (COMPLETED o falla ahí mismo), así que esta función resuelve el resultado
+// directamente en vez de esperar un webhook — paypal-webhook sigue siendo un respaldo
+// idempotente por si esta función muere a mitad de camino.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
-import { sendEmail, installmentFailedEmail, planDefaultedEmail } from './_shared/email.ts'
+import { sendEmail, installmentFailedEmail, planDefaultedEmail, paymentConfirmationEmail } from '../_shared/email.ts'
+import { paypalRequest } from '../_shared/paypal.ts'
 
 const CRON_SECRET       = Deno.env.get('CRON_SECRET')!
 const SUPABASE_URL       = Deno.env.get('SUPABASE_URL')!
@@ -39,7 +47,8 @@ Deno.serve(async (req) => {
       id, installment_number, amount_in_cents, status, attempt_count, last_attempt_at,
       payment_plan_id,
       payment_plans!inner (
-        id, status, subscription_id, wompi_payment_source_id, customer_email, currency, installments_count,
+        id, status, subscription_id, payment_provider, wompi_payment_source_id, paypal_vault_id,
+        customer_email, currency, installments_count,
         subscriptions ( profiles(full_name), courses(title) )
       )
     `)
@@ -61,7 +70,8 @@ Deno.serve(async (req) => {
     const courseTitle  = plan.subscriptions?.courses?.title ?? 'tu curso'
 
     // Un intento anterior sigue 'pending' y todavía no está "atascado" — probablemente
-    // esperando la resolución de wompi-webhook. No lo tocamos para no cobrar dos veces.
+    // esperando la resolución de wompi-webhook/paypal-webhook. No lo tocamos para no cobrar
+    // dos veces.
     if (inst.status === 'pending' && inst.attempt_count > 0 && (inst.last_attempt_at ?? '') > stuckSince) {
       continue
     }
@@ -85,6 +95,50 @@ Deno.serve(async (req) => {
       attempt_count: inst.attempt_count + 1,
       last_attempt_at: new Date().toISOString(),
     }).eq('id', inst.id)
+
+    if (plan.payment_provider === 'paypal') {
+      try {
+        const order = await paypalRequest('/v2/checkout/orders', 'POST', {
+          intent: 'CAPTURE',
+          payment_source: { token: { id: plan.paypal_vault_id, type: 'PAYMENT_METHOD_TOKEN' } },
+          purchase_units: [{
+            custom_id: reference,
+            amount: { currency_code: plan.currency, value: (inst.amount_in_cents / 100).toFixed(2) },
+          }],
+        }, `create-${reference}`)
+        const capture = await paypalRequest(`/v2/checkout/orders/${order.id}/capture`, 'POST', undefined, `capture-${order.id}`)
+        if (capture.status !== 'COMPLETED') throw new Error('PayPal no completó el cobro')
+        const captureId = (capture as any)?.purchase_units?.[0]?.payments?.captures?.[0]?.id ?? null
+
+        await admin.from('installments').update({
+          status: 'paid', paid_at: new Date().toISOString(),
+          paypal_order_id: order.id, paypal_capture_id: captureId,
+        }).eq('id', inst.id)
+
+        if (inst.installment_number === plan.installments_count) {
+          await admin.from('payment_plans').update({ status: 'completed' }).eq('id', plan.id)
+        }
+        // A diferencia de Wompi (donde el resultado real llega por wompi-webhook y ahí se
+        // manda el correo), PayPal responde de forma síncrona — el correo se manda aquí
+        // mismo. paypal-webhook igual puede llegar después como respaldo, pero no encontrará
+        // ninguna fila 'pending' que actualizar, así que no duplica el correo.
+        const { subject, html } = paymentConfirmationEmail({
+          studentName, itemTitle: courseTitle,
+          amountCents: inst.amount_in_cents, currency: plan.currency, kind: 'course',
+          installment: { number: inst.installment_number, total: plan.installments_count, nextDueDate: null },
+        })
+        await sendEmail(plan.customer_email, subject, html)
+        charged++
+      } catch (e) {
+        console.error(`Error cobrando cuota PayPal ${inst.id}`, e)
+        await admin.from('installments').update({ status: 'failed' }).eq('id', inst.id)
+        const { subject, html } = installmentFailedEmail({
+          studentName, courseTitle, installmentNumber: inst.installment_number,
+        })
+        await sendEmail(plan.customer_email, subject, html)
+      }
+      continue
+    }
 
     try {
       const signature = await sha256Hex(`${reference}${inst.amount_in_cents}${plan.currency}${INTEGRITY_SECRET}`)

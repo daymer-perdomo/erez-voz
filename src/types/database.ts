@@ -60,6 +60,7 @@ export type Database = {
           is_active: boolean
           level: string
           price: number
+          price_usd: number | null
           title: string
         }
         Insert: {
@@ -72,6 +73,7 @@ export type Database = {
           is_active?: boolean
           level: string
           price?: number
+          price_usd?: number | null
           title: string
         }
         Update: {
@@ -84,6 +86,7 @@ export type Database = {
           is_active?: boolean
           level?: string
           price?: number
+          price_usd?: number | null
           title?: string
         }
         Relationships: [
@@ -192,6 +195,8 @@ export type Database = {
           paid_at: string | null
           payment_plan_id: string
           payment_reference: string | null
+          paypal_capture_id: string | null
+          paypal_order_id: string | null
           status: string
           wompi_transaction_id: string | null
         }
@@ -206,6 +211,8 @@ export type Database = {
           paid_at?: string | null
           payment_plan_id: string
           payment_reference?: string | null
+          paypal_capture_id?: string | null
+          paypal_order_id?: string | null
           status?: string
           wompi_transaction_id?: string | null
         }
@@ -220,6 +227,8 @@ export type Database = {
           paid_at?: string | null
           payment_plan_id?: string
           payment_reference?: string | null
+          paypal_capture_id?: string | null
+          paypal_order_id?: string | null
           status?: string
           wompi_transaction_id?: string | null
         }
@@ -276,7 +285,10 @@ export type Database = {
         Row: {
           id: string
           material_id: string
+          payment_provider: string
           payment_reference: string | null
+          paypal_capture_id: string | null
+          paypal_order_id: string | null
           purchased_at: string
           status: string
           user_id: string
@@ -285,7 +297,10 @@ export type Database = {
         Insert: {
           id?: string
           material_id: string
+          payment_provider?: string
           payment_reference?: string | null
+          paypal_capture_id?: string | null
+          paypal_order_id?: string | null
           purchased_at?: string
           status?: string
           user_id: string
@@ -294,7 +309,10 @@ export type Database = {
         Update: {
           id?: string
           material_id?: string
+          payment_provider?: string
           payment_reference?: string | null
+          paypal_capture_id?: string | null
+          paypal_order_id?: string | null
           purchased_at?: string
           status?: string
           user_id?: string
@@ -332,6 +350,7 @@ export type Database = {
           preview_status: string
           preview_url: string | null
           price: number
+          price_usd: number | null
           title: string
           type: string
         }
@@ -349,6 +368,7 @@ export type Database = {
           preview_status?: string
           preview_url?: string | null
           price?: number
+          price_usd?: number | null
           title: string
           type?: string
         }
@@ -366,6 +386,7 @@ export type Database = {
           preview_status?: string
           preview_url?: string | null
           price?: number
+          price_usd?: number | null
           title?: string
           type?: string
         }
@@ -379,6 +400,8 @@ export type Database = {
           id: string
           installment_amount_cents: number
           installments_count: number
+          payment_provider: string
+          paypal_vault_id: string | null
           status: string
           subscription_id: string
           wompi_payment_source_id: string | null
@@ -390,6 +413,8 @@ export type Database = {
           id?: string
           installment_amount_cents: number
           installments_count: number
+          payment_provider?: string
+          paypal_vault_id?: string | null
           status?: string
           subscription_id: string
           wompi_payment_source_id?: string | null
@@ -401,6 +426,8 @@ export type Database = {
           id?: string
           installment_amount_cents?: number
           installments_count?: number
+          payment_provider?: string
+          paypal_vault_id?: string | null
           status?: string
           subscription_id?: string
           wompi_payment_source_id?: string | null
@@ -530,7 +557,10 @@ export type Database = {
           created_at: string
           expires_at: string | null
           id: string
+          payment_provider: string
           payment_reference: string | null
+          paypal_capture_id: string | null
+          paypal_order_id: string | null
           starts_at: string
           status: string
           user_id: string
@@ -541,7 +571,10 @@ export type Database = {
           created_at?: string
           expires_at?: string | null
           id?: string
+          payment_provider?: string
           payment_reference?: string | null
+          paypal_capture_id?: string | null
+          paypal_order_id?: string | null
           starts_at?: string
           status?: string
           user_id: string
@@ -552,7 +585,10 @@ export type Database = {
           created_at?: string
           expires_at?: string | null
           id?: string
+          payment_provider?: string
           payment_reference?: string | null
+          paypal_capture_id?: string | null
+          paypal_order_id?: string | null
           starts_at?: string
           status?: string
           user_id?: string
@@ -709,9 +745,3 @@ export type CompositeTypes<
   : PublicCompositeTypeNameOrOptions extends keyof DefaultSchema["CompositeTypes"]
     ? DefaultSchema["CompositeTypes"][PublicCompositeTypeNameOrOptions]
     : never
-
-export const Constants = {
-  public: {
-    Enums: {},
-  },
-} as const

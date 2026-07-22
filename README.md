@@ -10,7 +10,7 @@ La primera plataforma latinoamericana de entrenamiento vocal con análisis de to
 | Estado | Pinia |
 | Estilos | Tailwind CSS |
 | Backend | Supabase (Postgres, Auth, Storage, Realtime, Edge Functions) |
-| Pagos | Wompi (tarjeta, 3D Secure, cuotas propias, suscripciones) |
+| Pagos | Wompi (tarjeta, 3D Secure, cuotas propias, suscripciones) + PayPal (respaldo internacional) |
 | Análisis de tono | [Pitchy](https://github.com/ianprime0509/pitchy) (autocorrelación en tiempo real vía Web Audio API) |
 
 ## Estructura del proyecto
@@ -29,7 +29,10 @@ supabase/
     ├── wompi-charge/              # Crea transacciones y fuentes de pago en Wompi
     ├── wompi-webhook/              # Única fuente de verdad para confirmar pagos (verifica firma)
     ├── wompi-installments-cron/    # Cobro diario de cuotas de planes de pago propios
-    └── _shared/                    # Helpers compartidos (envío de correo, etc.)
+    ├── paypal-create-order/        # Crea la orden de PayPal (precio siempre desde price_usd en la BD)
+    ├── paypal-capture-order/       # Captura la orden aprobada; puede marcar la compra completada
+    ├── paypal-webhook/             # Respaldo idempotente del capture (verifica firma de PayPal)
+    └── _shared/                    # Helpers compartidos (envío de correo, guardas de duplicado, etc.)
 ```
 
 ## Funcionalidades principales
@@ -38,6 +41,7 @@ supabase/
 - **Análisis vocal en tiempo real** — detección de tono (pitch) desde el micrófono para práctica guiada.
 - **Tienda de materiales** — compra y acceso a contenido digital (PDFs, guías) protegido por política de acceso ligada al estado del pago.
 - **Pagos con Wompi** — tokenización de tarjeta directo desde el navegador, 3D Secure, suscripciones y planes de cuotas administrados por el propio backend.
+- **Pagos con PayPal** — alternativa manual en el checkout para tarjetas/bancos que Wompi no soporta o clientes fuera de Colombia; requiere que el curso/material tenga un precio en USD configurado por un admin.
 - **Panel de administración** — gestión de cursos, materiales y contenido de la plataforma.
 
 ## Desarrollo local
@@ -45,7 +49,7 @@ supabase/
 ### Requisitos
 
 - Node.js 18+
-- Una cuenta de [Supabase](https://supabase.com) y de [Wompi](https://wompi.co) (sandbox para pruebas)
+- Una cuenta de [Supabase](https://supabase.com), [Wompi](https://wompi.co) y [PayPal Developer](https://developer.paypal.com) (sandbox para pruebas)
 
 ### Instalación
 
@@ -61,6 +65,7 @@ VITE_SUPABASE_URL=https://tu-proyecto.supabase.co
 VITE_SUPABASE_ANON_KEY=tu-anon-key
 VITE_WOMPI_PUBLIC_KEY=pub_test_...
 VITE_WOMPI_API_BASE=https://sandbox.wompi.co/v1
+VITE_PAYPAL_CLIENT_ID=tu-client-id-de-paypal
 ```
 
 ### Comandos

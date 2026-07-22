@@ -56,6 +56,7 @@ type PaymentPlanRow = {
 type SubRow = {
   id: string; status: string; starts_at: string; expires_at: string | null
   payment_reference: string | null; wompi_transaction_id: string | null
+  payment_provider: string
   profiles: { full_name: string | null; email: string | null } | null
   courses:  { title: string; price: number; currency: string } | null
   payment_plans: PaymentPlanRow[] | null
@@ -67,11 +68,12 @@ type SessionRow = {
 }
 type Course = {
   id: string; title: string; description: string | null; level: string
-  price: number; currency: string; cover_url: string | null; is_active: boolean
+  price: number; currency: string; price_usd: number | null
+  cover_url: string | null; is_active: boolean
 }
 type Material = {
   id: string; title: string; description: string | null
-  price: number; currency: string; cover_url: string | null
+  price: number; currency: string; price_usd: number | null; cover_url: string | null
   file_path: string | null; file_size_bytes: number | null; page_count: number | null
   preview_pages: number; preview_url: string | null; preview_status: string
   is_active: boolean; created_at: string
@@ -208,6 +210,7 @@ function nextDueInstallment(plan: PaymentPlanRow | null) {
 type MaterialPurchaseRow = {
   id: string; status: string; purchased_at: string
   payment_reference: string | null; wompi_transaction_id: string | null
+  payment_provider: string
   profiles: { full_name: string | null; email: string | null } | null
   materials: { title: string; price: number; currency: string } | null
 }
@@ -221,6 +224,7 @@ type TransactionRow = {
   currency: string
   status: string
   date: string
+  provider: string
   paymentPlan: PaymentPlanRow | null
   subRow: SubRow | null // para reabrir el modal de cuotas (solo cursos con plan)
 }
@@ -257,6 +261,7 @@ async function loadTransactions() {
     currency: s.courses?.currency ?? 'COP',
     status:   s.status,
     date:     s.starts_at,
+    provider: s.payment_provider,
     paymentPlan: s.payment_plans?.[0] ?? null,
     subRow: s,
   }))
@@ -269,12 +274,19 @@ async function loadTransactions() {
     currency: m.materials?.currency ?? 'COP',
     status:   m.status,
     date:     m.purchased_at,
+    provider: m.payment_provider,
     paymentPlan: null,
     subRow: null,
   }))
 
   transactions.value = [...courseRows, ...materialRows].sort((a, b) => b.date.localeCompare(a.date))
   transactionsLoading.value = false
+}
+
+const PROVIDER_LABEL: Record<string, string> = { wompi: 'Wompi', paypal: 'PayPal' }
+const PROVIDER_COLOR: Record<string, string> = {
+  wompi:  'bg-amber-50 text-amber-700 border-amber-200',
+  paypal: 'bg-blue-50 text-blue-700 border-blue-200',
 }
 
 const TX_STATUS_LABEL: Record<string, string> = {
@@ -348,7 +360,7 @@ const coursesLoading   = ref(false)
 const showCourseModal  = ref(false)
 const isCreatingCourse = ref(false)
 const editingCourse    = ref<Course | null>(null)
-const courseForm       = ref({ title: '', description: '', level: 'beginner', price: 0, currency: 'COP', is_active: true })
+const courseForm       = ref({ title: '', description: '', level: 'beginner', price: 0, currency: 'COP', price_usd: null as number | null, is_active: true })
 const coverFile        = ref<File | null>(null)
 const coverPreview     = ref<string | null>(null)
 const savingCourse     = ref(false)
@@ -390,7 +402,7 @@ function closeCourseModal() {
 function startNewCourse() {
   isCreatingCourse.value    = true
   editingCourse.value       = null
-  courseForm.value          = { title: '', description: '', level: 'beginner', price: 0, currency: 'COP', is_active: true }
+  courseForm.value          = { title: '', description: '', level: 'beginner', price: 0, currency: 'COP', price_usd: null, is_active: true }
   coverFile.value           = null
   coverPreview.value        = null
   courseScheduleSlots.value = []
@@ -406,6 +418,7 @@ async function startEditCourse(c: Course) {
     level:       c.level,
     price:       c.price,
     currency:    c.currency,
+    price_usd:   c.price_usd,
     is_active:   c.is_active,
   }
   coverFile.value       = null
@@ -434,6 +447,7 @@ async function saveCourse() {
       level:       courseForm.value.level,
       price:       courseForm.value.price,
       currency:    courseForm.value.currency,
+      price_usd:   courseForm.value.price_usd || null,
       is_active:   courseForm.value.is_active,
     }).select().single()
 
@@ -476,6 +490,7 @@ async function saveCourse() {
       level:       courseForm.value.level,
       price:       courseForm.value.price,
       currency:    courseForm.value.currency,
+      price_usd:   courseForm.value.price_usd || null,
       is_active:   courseForm.value.is_active,
       cover_url,
     }).eq('id', editingCourse.value.id)
@@ -759,7 +774,7 @@ const savingMaterial      = ref(false)
 const generatingPreviewId = ref<string | null>(null)
 
 const materialForm = ref({
-  title: '', description: '', price: 0, currency: 'COP',
+  title: '', description: '', price: 0, currency: 'COP', price_usd: null as number | null,
   preview_pages: 2, is_active: true,
 })
 
@@ -795,7 +810,7 @@ function closeMaterialModal() {
 function startNewMaterial() {
   isCreatingMaterial.value   = true
   editingMaterial.value      = null
-  materialForm.value         = { title: '', description: '', price: 0, currency: 'COP', preview_pages: 2, is_active: true }
+  materialForm.value         = { title: '', description: '', price: 0, currency: 'COP', price_usd: null, preview_pages: 2, is_active: true }
   materialCoverFile.value    = null
   materialCoverPreview.value = null
   materialPdfFile.value      = null
@@ -811,6 +826,7 @@ function startEditMaterial(m: Material) {
     description:   m.description ?? '',
     price:         m.price,
     currency:      m.currency,
+    price_usd:     m.price_usd,
     preview_pages: m.preview_pages,
     is_active:     m.is_active,
   }
@@ -881,6 +897,7 @@ async function saveMaterial() {
       description:   materialForm.value.description || null,
       price:         materialForm.value.price,
       currency:      materialForm.value.currency,
+      price_usd:     materialForm.value.price_usd || null,
       preview_pages: materialForm.value.preview_pages,
       is_active:     materialForm.value.is_active,
     }).select().single()
@@ -894,6 +911,7 @@ async function saveMaterial() {
       description:   materialForm.value.description || null,
       price:         materialForm.value.price,
       currency:      materialForm.value.currency,
+      price_usd:     materialForm.value.price_usd || null,
       preview_pages: materialForm.value.preview_pages,
       is_active:     materialForm.value.is_active,
     }).eq('id', editingMaterial.value.id)
@@ -1444,6 +1462,10 @@ onMounted(() => switchSection('dashboard'))
                         :class="t.kind === 'course' ? 'bg-brand-mint/10 text-brand-teal' : 'bg-gray-100 text-gray-500'">
                     {{ t.kind === 'course' ? 'Curso' : 'Material' }}
                   </span>
+                  <span :class="['text-[10px] font-semibold uppercase tracking-wide px-2 py-0.5 rounded-full border flex-shrink-0',
+                                 PROVIDER_COLOR[t.provider] ?? 'bg-gray-50 text-gray-400 border-gray-200']">
+                    {{ PROVIDER_LABEL[t.provider] ?? t.provider }}
+                  </span>
                   <div class="flex-1 min-w-0">
                     <div class="text-sm font-medium text-gray-900 truncate">{{ t.customer }}</div>
                     <div class="text-xs text-gray-400 truncate">{{ t.title }}</div>
@@ -1761,6 +1783,17 @@ onMounted(() => switchSection('dashboard'))
                       </div>
                     </label>
                   </div>
+
+                  <!-- Precio USD (PayPal) -->
+                  <label class="flex flex-col gap-1.5">
+                    <span class="text-xs font-medium text-gray-600">Precio USD (PayPal)</span>
+                    <div class="flex items-center border border-gray-200 rounded-xl px-3 py-2.5 gap-1.5 focus-within:border-brand-mint transition-colors">
+                      <IconCurrencyDollar :size="14" class="text-gray-300 flex-shrink-0" />
+                      <input v-model.number="courseForm.price_usd" type="number" min="0" step="0.01"
+                             placeholder="Déjalo vacío para no ofrecer PayPal en este curso"
+                             class="flex-1 text-sm outline-none w-0" />
+                    </div>
+                  </label>
 
                   <!-- Moneda + Estado -->
                   <div class="grid grid-cols-2 gap-3">
@@ -2318,6 +2351,17 @@ onMounted(() => switchSection('dashboard'))
                       </select>
                     </label>
                   </div>
+
+                  <!-- Precio USD (PayPal) -->
+                  <label class="flex flex-col gap-1.5">
+                    <span class="text-xs font-medium text-gray-600">Precio USD (PayPal)</span>
+                    <div class="flex items-center border border-gray-200 rounded-xl px-3 py-2.5 gap-1.5 focus-within:border-brand-mint transition-colors">
+                      <IconCurrencyDollar :size="14" class="text-gray-300 flex-shrink-0" />
+                      <input v-model.number="materialForm.price_usd" type="number" min="0" step="0.01"
+                             placeholder="Déjalo vacío para no ofrecer PayPal en este material"
+                             class="flex-1 text-sm outline-none w-0" />
+                    </div>
+                  </label>
 
                   <!-- Páginas de preview + Estado -->
                   <div class="grid grid-cols-2 gap-3">
