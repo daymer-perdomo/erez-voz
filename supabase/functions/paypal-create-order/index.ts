@@ -11,19 +11,15 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import {
   reserveCourseForPaypal, assertMaterialNotAlreadyOwned,
-  DUPLICATE_SUBSCRIPTION_MESSAGE,
+  DUPLICATE_SUBSCRIPTION_MESSAGE, assertValidInstallmentPlan,
 } from '../_shared/purchase-guards.ts'
 import { paypalRequest } from '../_shared/paypal.ts'
+import { corsHeadersFor } from '../_shared/cors.ts'
 
 const SUPABASE_URL     = Deno.env.get('SUPABASE_URL')!
 const ANON_KEY         = Deno.env.get('SUPABASE_ANON_KEY')!
 const SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
 const APP_URL          = Deno.env.get('APP_URL') ?? 'https://eresvoz.online'
-
-const corsHeaders = {
-  'Access-Control-Allow-Origin':  '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
-}
 
 function isDuplicateKeyError(e: unknown): boolean {
   return !!e && typeof e === 'object' && 'code' in e && (e as { code?: string }).code === '23505'
@@ -36,6 +32,7 @@ function addMonths(date: Date, months: number): string {
 }
 
 Deno.serve(async (req) => {
+  const corsHeaders = corsHeadersFor(req)
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders })
   if (req.method !== 'POST') {
     return new Response(JSON.stringify({ error: 'Method not allowed' }), { status: 405, headers: corsHeaders })
@@ -55,6 +52,7 @@ Deno.serve(async (req) => {
     if (type !== 'course' && type !== 'material') throw new Error('Tipo inválido')
     if (!itemId || typeof itemId !== 'string') throw new Error('itemId inválido')
     const installmentPlanNum = Math.max(1, Number(installmentPlan) || 1)
+    assertValidInstallmentPlan(installmentPlanNum)
     if (installmentPlanNum > 1 && type !== 'course') {
       throw new Error('Las cuotas propias solo aplican a cursos')
     }

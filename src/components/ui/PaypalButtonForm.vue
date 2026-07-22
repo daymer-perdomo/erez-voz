@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref, watch } from 'vue'
+import { onMounted, onUnmounted, ref, watch, computed } from 'vue'
 import { IconLock, IconCheck, IconX, IconLoader2 } from '@tabler/icons-vue'
 import type { PaypalChargeStatus } from '@/composables/usePaypalCharge'
+import BaseSelect from './BaseSelect.vue'
 
 const props = withDefaults(defineProps<{
   amountUsd: number
@@ -22,12 +23,19 @@ const emit = defineEmits<{
 
 const planOptions = [1, 3, 6]
 const installmentPlan = ref(1)
+// Los Smart Buttons de PayPal viven en un iframe, que se pinta en su propia capa de
+// composición por encima de cualquier z-index nuestro — mientras la lista del select está
+// abierta, hay que ocultar visualmente el contenedor (sin desmontarlo, ver v-show abajo) para
+// que no tape las opciones.
+const planSelectOpen = ref(false)
 
 function planLabel(n: number) {
   if (n === 1) return 'Pago único'
   const perInstallment = (props.amountUsd / n).toFixed(2)
   return `${n} cuotas mensuales de $${perInstallment} USD`
 }
+
+const planSelectOptions = computed(() => planOptions.map(n => ({ value: n, label: planLabel(n) })))
 
 const buttonContainer = ref<HTMLDivElement | null>(null)
 let paypalButtons: { render: (el: HTMLElement) => void; close?: () => void } | null = null
@@ -103,16 +111,14 @@ onUnmounted(() => {
     <div v-show="status === 'idle' || status === 'error'" class="flex flex-col gap-3">
       <div v-if="allowInstallmentPlan && status === 'idle'">
         <label class="text-xs font-medium text-gray-600 mb-1 block">Plan de pago</label>
-        <select v-model.number="installmentPlan"
-                class="w-full border border-gray-200 rounded-xl px-2 py-2.5 text-sm outline-none focus:border-brand-mint">
-          <option v-for="n in planOptions" :key="n" :value="n">{{ planLabel(n) }}</option>
-        </select>
+        <BaseSelect v-model="installmentPlan" :options="planSelectOptions" @update:open="planSelectOpen = $event" />
         <p v-if="installmentPlan > 1" class="text-[11px] text-gray-400 mt-1">
           PayPal guardará tu método de pago para cobrar automáticamente cada cuota mensual.
         </p>
       </div>
 
-      <div v-show="status === 'idle'" ref="buttonContainer" id="paypal-button-container" />
+      <div v-show="status === 'idle'" ref="buttonContainer" id="paypal-button-container"
+           :class="planSelectOpen ? 'opacity-0 pointer-events-none' : ''" />
       <template v-if="status === 'error'">
         <p v-if="error" class="text-center text-xs text-red-500">{{ error }}</p>
         <button class="btn-primary w-full justify-center" @click="emit('retry')">

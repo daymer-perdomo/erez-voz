@@ -14,17 +14,13 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { paypalRequest } from '../_shared/paypal.ts'
 import { sendEmail, paymentConfirmationEmail, welcomeScheduleEmail } from '../_shared/email.ts'
+import { corsHeadersFor } from '../_shared/cors.ts'
 
 const SUPABASE_URL     = Deno.env.get('SUPABASE_URL')!
 const ANON_KEY         = Deno.env.get('SUPABASE_ANON_KEY')!
 const SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
 
 const SUBSCRIPTION_DURATION_MS = 30 * 24 * 60 * 60 * 1000
-
-const corsHeaders = {
-  'Access-Control-Allow-Origin':  '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
-}
 
 function captureAmountCents(capture: Record<string, unknown>): number {
   const value = (capture as any)?.purchase_units?.[0]?.payments?.captures?.[0]?.amount?.value
@@ -52,6 +48,7 @@ async function sendCourseEmails(admin: ReturnType<typeof createClient>, subscrip
 }
 
 Deno.serve(async (req) => {
+  const corsHeaders = corsHeadersFor(req)
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders })
   if (req.method !== 'POST') {
     return new Response(JSON.stringify({ error: 'Method not allowed' }), { status: 405, headers: corsHeaders })

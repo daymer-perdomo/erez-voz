@@ -11,6 +11,20 @@ import type { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 export const DUPLICATE_SUBSCRIPTION_MESSAGE = 'Ya tienes un pago activo o en proceso para este curso.'
 export const DUPLICATE_MATERIAL_MESSAGE = 'Ya compraste este material.'
 
+// Los únicos planes de cuotas que la UI ofrece (WompiCardForm.vue y PaypalButtonForm.vue) —
+// compartido acá para que el backend nunca dependa solo de lo que el cliente decida enviar.
+// Sin este techo, un installmentPlan arbitrariamente grande hace que baseCents (el total
+// dividido entre las cuotas) caiga a centavos, y esa "cuota 1" insignificante es lo único que
+// realmente se cobra antes de activar la suscripción de forma indefinida (expires_at: null) —
+// un bypass completo del precio real fijado por el admin, no solo un problema de validación.
+export const ALLOWED_INSTALLMENT_PLANS = [1, 3, 6] as const
+
+export function assertValidInstallmentPlan(installmentPlanNum: number) {
+  if (!ALLOWED_INSTALLMENT_PLANS.includes(installmentPlanNum as typeof ALLOWED_INSTALLMENT_PLANS[number])) {
+    throw new Error('Plan de cuotas inválido')
+  }
+}
+
 const PENDING_RETRY_WINDOW_MS = 15 * 60 * 1000 // una fila 'pending' más vieja que esto se considera abandonada
 
 // Un mismo usuario no puede tener dos suscripciones activas o en proceso para el mismo

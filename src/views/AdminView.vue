@@ -20,6 +20,7 @@ import { useSubscriptionsStore } from '@/stores/subscriptions'
 import { useMaterialPurchasesStore } from '@/stores/materialPurchases'
 import AppLogo from '@/components/ui/AppLogo.vue'
 import AdminScheduleEditor from '@/components/ui/AdminScheduleEditor.vue'
+import BaseSelect from '@/components/ui/BaseSelect.vue'
 
 const auth              = useAuthStore()
 const subsStore         = useSubscriptionsStore()
@@ -116,6 +117,11 @@ const users        = ref<Profile[]>([])
 const usersLoading = ref(false)
 const editingUser  = ref<Profile | null>(null)
 const editRole     = ref('estudiante')
+const roleOptions = [
+  { value: 'estudiante', label: 'Estudiante' },
+  { value: 'instructor', label: 'Instructor' },
+  { value: 'admin', label: 'Admin' },
+]
 
 async function loadUsers() {
   if (!supabase) return
@@ -148,6 +154,11 @@ async function deleteUser(id: string) {
 const subs        = ref<SubRow[]>([])
 const subsLoading = ref(false)
 const subsFilter  = ref('all')
+const subsFilterOptions = [
+  { value: 'all', label: 'Todas' },
+  { value: 'active', label: 'Activas' },
+  { value: 'cancelled', label: 'Canceladas' },
+]
 
 async function loadSubs() {
   if (!supabase) return
@@ -232,6 +243,11 @@ type TransactionRow = {
 const transactions        = ref<TransactionRow[]>([])
 const transactionsLoading = ref(false)
 const transactionsFilter  = ref<'all' | 'course' | 'material'>('all')
+const transactionsFilterOptions = [
+  { value: 'all', label: 'Todas' },
+  { value: 'course', label: 'Cursos' },
+  { value: 'material', label: 'Materiales' },
+]
 
 const filteredTransactions = computed(() =>
   transactionsFilter.value === 'all'
@@ -316,6 +332,19 @@ const newSession = ref({
   course_id: '', starts_at: '', ends_at: '',
   meet_link: '', platform: 'meet',
 })
+const platformOptions = [
+  { value: 'meet', label: 'Google Meet' },
+  { value: 'zoom', label: 'Zoom' },
+  { value: 'teams', label: 'Microsoft Teams' },
+]
+const newSessionCourseOptions = computed(() => [
+  { value: '', label: 'Selecciona un curso' },
+  ...courses.value.map(c => ({ value: c.id, label: c.title })),
+])
+const newClassCourseOptions = computed(() => [
+  { value: '', label: 'Sin curso (acceso libre)' },
+  ...courses.value.map(c => ({ value: c.id, label: c.title })),
+])
 
 async function loadSessions() {
   if (!supabase) return
@@ -361,6 +390,16 @@ const showCourseModal  = ref(false)
 const isCreatingCourse = ref(false)
 const editingCourse    = ref<Course | null>(null)
 const courseForm       = ref({ title: '', description: '', level: 'beginner', price: 0, currency: 'COP', price_usd: null as number | null, is_active: true })
+const levelOptions = [
+  { value: 'beginner', label: 'Básico' },
+  { value: 'intermediate', label: 'Intermedio' },
+  { value: 'advanced', label: 'Avanzado' },
+]
+const currencyOptions = [
+  { value: 'COP', label: 'COP' },
+  { value: 'USD', label: 'USD' },
+  { value: 'EUR', label: 'EUR' },
+]
 const coverFile        = ref<File | null>(null)
 const coverPreview     = ref<string | null>(null)
 const savingCourse     = ref(false)
@@ -1348,13 +1387,9 @@ onMounted(() => switchSection('dashboard'))
                 <h3 class="font-display text-lg font-light text-gray-900 mb-1">Editar usuario</h3>
                 <p class="text-sm text-gray-400 mb-5">{{ editingUser.email }}</p>
                 <label class="block text-xs font-medium text-gray-600 mb-2">Rol</label>
-                <select v-model="editRole"
-                        class="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm
-                               focus:border-brand-mint outline-none bg-white mb-5">
-                  <option value="estudiante">Estudiante</option>
-                  <option value="instructor">Instructor</option>
-                  <option value="admin">Admin</option>
-                </select>
+                <div class="mb-5">
+                  <BaseSelect v-model="editRole" :options="roleOptions" />
+                </div>
                 <div class="flex gap-2">
                   <button @click="saveUser" class="btn-primary flex-1 justify-center text-sm">
                     <IconCheck :size="15" /> Guardar
@@ -1381,12 +1416,9 @@ onMounted(() => switchSection('dashboard'))
                   <IconCreditCard :size="17" class="text-brand-mint" /> Suscripciones
                 </div>
                 <div class="flex items-center gap-2">
-                  <select v-model="subsFilter" @change="loadSubs"
-                          class="text-xs border border-gray-200 rounded-lg px-2 py-1.5 outline-none">
-                    <option value="all">Todas</option>
-                    <option value="active">Activas</option>
-                    <option value="cancelled">Canceladas</option>
-                  </select>
+                  <div class="w-32">
+                    <BaseSelect v-model="subsFilter" :options="subsFilterOptions" size="sm" @update:model-value="loadSubs" />
+                  </div>
                   <button @click="loadSubs" class="text-gray-400 hover:text-brand-teal transition-colors">
                     <IconRefresh :size="16" />
                   </button>
@@ -1438,12 +1470,10 @@ onMounted(() => switchSection('dashboard'))
                   <IconCoins :size="17" class="text-brand-mint" /> Transacciones
                 </div>
                 <div class="flex items-center gap-2">
-                  <select v-model="transactionsFilter"
-                          class="text-xs border border-gray-200 rounded-lg px-2 py-1.5 outline-none">
-                    <option value="all">Todas</option>
-                    <option value="course">Cursos</option>
-                    <option value="material">Materiales</option>
-                  </select>
+                  <div class="w-36">
+                    <BaseSelect :model-value="transactionsFilter" :options="transactionsFilterOptions" size="sm"
+                                @update:model-value="v => transactionsFilter = v as typeof transactionsFilter" />
+                  </div>
                   <button @click="loadTransactions" class="text-gray-400 hover:text-brand-teal transition-colors">
                     <IconRefresh :size="16" />
                   </button>
@@ -1543,24 +1573,15 @@ onMounted(() => switchSection('dashboard'))
             <div v-if="showNewSession" class="card p-6">
               <h3 class="font-display text-base font-medium text-gray-900 mb-4">Programar clase</h3>
               <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <label class="flex flex-col gap-1.5">
+                <div class="flex flex-col gap-1.5">
                   <span class="text-xs font-medium text-gray-600">Curso</span>
-                  <select v-model="newSession.course_id"
-                          class="border border-gray-200 rounded-xl px-3 py-2.5 text-sm outline-none focus:border-brand-mint">
-                    <option value="" disabled>Selecciona un curso</option>
-                    <option v-for="c in courses" :key="c.id" :value="c.id">{{ c.title }}</option>
-                  </select>
-                </label>
+                  <BaseSelect v-model="newSession.course_id" :options="newSessionCourseOptions" />
+                </div>
 
-                <label class="flex flex-col gap-1.5">
+                <div class="flex flex-col gap-1.5">
                   <span class="text-xs font-medium text-gray-600">Plataforma</span>
-                  <select v-model="newSession.platform"
-                          class="border border-gray-200 rounded-xl px-3 py-2.5 text-sm outline-none focus:border-brand-mint">
-                    <option value="meet">Google Meet</option>
-                    <option value="zoom">Zoom</option>
-                    <option value="teams">Microsoft Teams</option>
-                  </select>
-                </label>
+                  <BaseSelect v-model="newSession.platform" :options="platformOptions" />
+                </div>
 
                 <label class="flex flex-col gap-1.5">
                   <span class="text-xs font-medium text-gray-600">Inicio</span>
@@ -1764,15 +1785,10 @@ onMounted(() => switchSection('dashboard'))
 
                   <!-- Nivel + Precio -->
                   <div class="grid grid-cols-2 gap-3">
-                    <label class="flex flex-col gap-1.5">
+                    <div class="flex flex-col gap-1.5">
                       <span class="text-xs font-medium text-gray-600">Nivel</span>
-                      <select v-model="courseForm.level"
-                              class="border border-gray-200 rounded-xl px-3 py-2.5 text-sm outline-none focus:border-brand-mint bg-white">
-                        <option value="beginner">Básico</option>
-                        <option value="intermediate">Intermedio</option>
-                        <option value="advanced">Avanzado</option>
-                      </select>
-                    </label>
+                      <BaseSelect v-model="courseForm.level" :options="levelOptions" />
+                    </div>
 
                     <label class="flex flex-col gap-1.5">
                       <span class="text-xs font-medium text-gray-600">Precio</span>
@@ -1797,15 +1813,10 @@ onMounted(() => switchSection('dashboard'))
 
                   <!-- Moneda + Estado -->
                   <div class="grid grid-cols-2 gap-3">
-                    <label class="flex flex-col gap-1.5">
+                    <div class="flex flex-col gap-1.5">
                       <span class="text-xs font-medium text-gray-600">Moneda</span>
-                      <select v-model="courseForm.currency"
-                              class="border border-gray-200 rounded-xl px-3 py-2.5 text-sm outline-none focus:border-brand-mint bg-white">
-                        <option>COP</option>
-                        <option>USD</option>
-                        <option>EUR</option>
-                      </select>
-                    </label>
+                      <BaseSelect v-model="courseForm.currency" :options="currencyOptions" />
+                    </div>
 
                     <div class="flex flex-col gap-1.5">
                       <span class="text-xs font-medium text-gray-600">Estado</span>
@@ -1886,15 +1897,10 @@ onMounted(() => switchSection('dashboard'))
                                    focus:border-brand-mint resize-none"></textarea>
                 </label>
 
-                <label class="flex flex-col gap-1.5">
+                <div class="flex flex-col gap-1.5">
                   <span class="text-xs font-medium text-gray-600">Curso asociado</span>
-                  <select v-model="newClass.course_id"
-                          class="border border-gray-200 rounded-xl px-3 py-2.5 text-sm outline-none
-                                 focus:border-brand-mint bg-white">
-                    <option value="">Sin curso (acceso libre)</option>
-                    <option v-for="c in courses" :key="c.id" :value="c.id">{{ c.title }}</option>
-                  </select>
-                </label>
+                  <BaseSelect v-model="newClass.course_id" :options="newClassCourseOptions" />
+                </div>
 
                 <label class="flex flex-col gap-1.5">
                   <span class="text-xs font-medium text-gray-600">Slug del enlace</span>
@@ -2341,15 +2347,10 @@ onMounted(() => switchSection('dashboard'))
                                class="flex-1 text-sm outline-none w-0" />
                       </div>
                     </label>
-                    <label class="flex flex-col gap-1.5">
+                    <div class="flex flex-col gap-1.5">
                       <span class="text-xs font-medium text-gray-600">Moneda</span>
-                      <select v-model="materialForm.currency"
-                              class="border border-gray-200 rounded-xl px-3 py-2.5 text-sm outline-none focus:border-brand-mint bg-white">
-                        <option>COP</option>
-                        <option>USD</option>
-                        <option>EUR</option>
-                      </select>
-                    </label>
+                      <BaseSelect v-model="materialForm.currency" :options="currencyOptions" />
+                    </div>
                   </div>
 
                   <!-- Precio USD (PayPal) -->

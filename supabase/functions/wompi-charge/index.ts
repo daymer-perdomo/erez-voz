@@ -11,8 +11,9 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import {
   assertNoActiveOrPendingSubscription, assertMaterialNotAlreadyOwned,
-  DUPLICATE_SUBSCRIPTION_MESSAGE,
+  DUPLICATE_SUBSCRIPTION_MESSAGE, assertValidInstallmentPlan,
 } from '../_shared/purchase-guards.ts'
+import { corsHeadersFor } from '../_shared/cors.ts'
 
 const SUPABASE_URL       = Deno.env.get('SUPABASE_URL')!
 const ANON_KEY           = Deno.env.get('SUPABASE_ANON_KEY')!
@@ -20,11 +21,6 @@ const SERVICE_ROLE_KEY   = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
 const INTEGRITY_SECRET   = Deno.env.get('WOMPI_INTEGRITY_SECRET')!
 const PRIVATE_KEY        = Deno.env.get('WOMPI_PRIVATE_KEY')!
 const WOMPI_API_BASE     = Deno.env.get('WOMPI_API_BASE') ?? 'https://sandbox.wompi.co/v1'
-
-const corsHeaders = {
-  'Access-Control-Allow-Origin':  '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
-}
 
 async function sha256Hex(input: string): Promise<string> {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(input))
@@ -58,6 +54,7 @@ async function wompiRequest(path: string, body: Record<string, unknown>) {
 }
 
 Deno.serve(async (req) => {
+  const corsHeaders = corsHeadersFor(req)
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders })
   if (req.method !== 'POST') {
     return new Response(JSON.stringify({ error: 'Method not allowed' }), {
@@ -97,6 +94,7 @@ Deno.serve(async (req) => {
     }
     const installmentsNum = Math.max(1, Number(installments) || 1)
     const installmentPlanNum = Math.max(1, Number(installmentPlan) || 1)
+    assertValidInstallmentPlan(installmentPlanNum)
     if (installmentPlanNum > 1 && type !== 'course') {
       throw new Error('Las cuotas propias solo aplican a cursos')
     }
@@ -164,7 +162,7 @@ Deno.serve(async (req) => {
         .update({ wompi_transaction_id: transaction.id })
         .eq('payment_reference', reference)
 
-      return respondWithTransaction(reference, transaction, oneTimeSubscriptionId)
+      return respondWithTransaction(reference, transaction, oneTimeSubscriptionId, corsHeaders)
     }
 
     // ── Camino a cuotas propias (solo cursos) ────────────────────────────────────────────
@@ -232,14 +230,17 @@ Deno.serve(async (req) => {
       .update({ wompi_transaction_id: transaction.id })
       .eq('payment_reference', firstReference)
 
-    return respondWithTransaction(firstReference, transaction, subscription.id)
+    return respondWithTransaction(firstReference, transaction, subscription.id, corsHeaders)
   } catch (e) {
     const message = e instanceof Error ? e.message : 'Error inesperado'
     return new Response(JSON.stringify({ error: message }), { status: 400, headers: corsHeaders })
   }
 })
 
-function respondWithTransaction(reference: string, transaction: Record<string, unknown>, subscriptionId: string | null) {
+function respondWithTransaction(
+  reference: string, transaction: Record<string, unknown>, subscriptionId: string | null,
+  corsHeaders: Record<string, string>,
+) {
   const extra = (transaction.payment_method as Record<string, unknown> | undefined)?.extra as
     Record<string, unknown> | undefined
   const auth = extra?.three_ds_auth as Record<string, unknown> | undefined

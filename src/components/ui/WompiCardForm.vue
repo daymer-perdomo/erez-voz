@@ -2,6 +2,7 @@
 import { computed, reactive, ref } from 'vue'
 import { IconLock, IconCheck, IconX, IconLoader2, IconShieldCheck } from '@tabler/icons-vue'
 import type { AcceptanceTokens, CardFields, ThreeDsChallenge, WompiChargeStatus } from '@/composables/useWompiCharge'
+import BaseSelect from './BaseSelect.vue'
 
 const props = withDefaults(defineProps<{
   amount: number
@@ -41,6 +42,10 @@ function planLabel(n: number) {
   const perInstallment = Math.round(props.amount / n)
   return `${n} cuotas mensuales de $${perInstallment.toLocaleString('es-CO')}`
 }
+
+const monthOptions = months.map(m => ({ value: m, label: m }))
+const yearOptions = years.map(y => ({ value: y, label: y }))
+const planSelectOptions = computed(() => planOptions.map(n => ({ value: n, label: planLabel(n) })))
 
 const acceptTerms = ref(false)
 const acceptPersonalData = ref(false)
@@ -113,17 +118,11 @@ function onSubmit() {
       <div class="grid grid-cols-3 gap-2">
         <div>
           <label class="text-xs font-medium text-gray-600 mb-1 block">Mes</label>
-          <select v-model="form.expMonth"
-                  class="w-full border border-gray-200 rounded-xl px-2 py-2.5 text-sm outline-none focus:border-brand-mint">
-            <option v-for="m in months" :key="m" :value="m">{{ m }}</option>
-          </select>
+          <BaseSelect v-model="form.expMonth" :options="monthOptions" />
         </div>
         <div>
           <label class="text-xs font-medium text-gray-600 mb-1 block">Año</label>
-          <select v-model="form.expYear"
-                  class="w-full border border-gray-200 rounded-xl px-2 py-2.5 text-sm outline-none focus:border-brand-mint">
-            <option v-for="y in years" :key="y" :value="y">{{ y }}</option>
-          </select>
+          <BaseSelect v-model="form.expYear" :options="yearOptions" />
         </div>
         <div>
           <label class="text-xs font-medium text-gray-600 mb-1 block">CVC</label>
@@ -140,10 +139,7 @@ function onSubmit() {
 
       <div v-if="allowInstallmentPlan">
         <label class="text-xs font-medium text-gray-600 mb-1 block">Plan de pago</label>
-        <select v-model.number="form.installmentPlan"
-                class="w-full border border-gray-200 rounded-xl px-2 py-2.5 text-sm outline-none focus:border-brand-mint">
-          <option v-for="n in planOptions" :key="n" :value="n">{{ planLabel(n) }}</option>
-        </select>
+        <BaseSelect v-model="form.installmentPlan" :options="planSelectOptions" />
         <p v-if="form.installmentPlan > 1" class="text-[11px] text-gray-400 mt-1">
           Cobramos automáticamente cada cuota mensual a esta misma tarjeta.
         </p>
