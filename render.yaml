@@ -1,0 +1,21 @@
+services:
+  - type: web
+    name: frontend-buenaidea
+    runtime: static
+    buildCommand: npm install && npm run build
+    staticPublishPath: dist
+    envVars:
+      - key: VITE_SUPABASE_URL
+        sync: false
+      - key: VITE_SUPABASE_ANON_KEY
+        sync: false
+      - key: VITE_PUBLIC_APP_URL
+        sync: false
+      - key: VITE_SIGHTING_PHOTO_MAX_MB
+        value: "10"
+    routes:
+      # SPA con Vue Router en modo history — sin este rewrite, recargar
+      # /admin/login o /mascota/:id da 404 (Render busca un archivo real ahí).
+      - type: rewrite
+        source: /*
+        destination: /index.html
