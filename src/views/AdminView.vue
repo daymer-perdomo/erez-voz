@@ -68,7 +68,8 @@ type SessionRow = {
   courses: { title: string } | null
 }
 type CustomClassRow = {
-  id: string; title: string; meet_link: string | null
+  id: string; title: string; description: string | null
+  meet_link: string | null; platform: string; student_id: string
   status: string; price: number; price_usd: number | null; currency: string
   student: { full_name: string | null; email: string | null } | null
   custom_class_schedules: { class_date: string; start_time: string; end_time: string }[]
@@ -337,6 +338,9 @@ const courses            = ref<Course[]>([])
 const students           = ref<Profile[]>([])
 const savingCustomClass  = ref(false)
 const createdCheckoutUrl = ref<string | null>(null)
+// Si esto tiene un id, "Guardar clase" actualiza esa clase personalizada en vez de crear una
+// nueva — se llena desde startEditCustomClass() al hacer clic en "Editar" en la lista.
+const editingCustomClassId = ref<string | null>(null)
 
 // Sentinel en el mismo select de "Curso" — no es un id real, dispara el modo "clase
 // personalizada" del formulario (estudiante + precio propio) en vez de ligarla a un curso.
@@ -381,7 +385,7 @@ async function loadSessions() {
   const [{ data: sessionsData }, { data: customData }] = await Promise.all([
     supabase.from('sessions').select('*, courses(title)').order('starts_at', { ascending: true }),
     supabase.from('custom_classes')
-      .select(`id, title, meet_link, status, price, price_usd, currency,
+      .select(`id, title, description, meet_link, platform, student_id, status, price, price_usd, currency,
         student:profiles!custom_classes_student_id_fkey(full_name, email),
         custom_class_schedules(class_date, start_time, end_time)`)
       .order('created_at', { ascending: false }),
@@ -406,15 +410,46 @@ async function loadStudents() {
 function resetNewSessionForm() {
   newSession.value = { course_id: '', meet_link: '', platform: 'meet', student_id: '', title: '', description: '', price: 0, price_usd: null }
   classSlots.value = []
+  editingCustomClassId.value = null
 }
 
-async function createSession() {
+// Abre el form limpio para crear — separado de startEditCustomClass para que un intento de
+// edición cancelado nunca deje `editingCustomClassId` pegado y una "Nueva clase" posterior
+// termine sobrescribiendo la clase que se estaba editando en vez de crear una nueva.
+function openNewSessionForm() {
+  resetNewSessionForm()
+  showNewSession.value = true
+}
+
+function closeSessionForm() {
+  showNewSession.value = false
+  resetNewSessionForm()
+}
+
+function startEditCustomClass(c: CustomClassRow) {
+  newSession.value = {
+    course_id:   CUSTOM_CLASS_OPTION,
+    meet_link:   c.meet_link ?? '',
+    platform:    c.platform,
+    student_id:  c.student_id,
+    title:       c.title,
+    description: c.description ?? '',
+    price:       c.price,
+    price_usd:   c.price_usd,
+  }
+  classSlots.value = c.custom_class_schedules.map(s => ({ ...s }))
+  editingCustomClassId.value = c.id
+  showNewSession.value = true
+}
+
+async function saveSession() {
   if (!supabase || classSlots.value.length === 0) return
 
   if (isCustomClass.value) {
     if (!newSession.value.student_id || !newSession.value.title) return
     savingCustomClass.value = true
-    const { data, error } = await supabase.from('custom_classes').insert({
+
+    const payload = {
       student_id:  newSession.value.student_id,
       title:       newSession.value.title,
       description: newSession.value.description || null,
@@ -422,26 +457,40 @@ async function createSession() {
       platform:    newSession.value.platform,
       price:       newSession.value.price,
       price_usd:   newSession.value.price_usd || null,
-      created_by:  auth.user?.id ?? null,
-    }).select('id').single()
-    if (error || !data) { savingCustomClass.value = false; return }
+    }
+
+    let customClassId = editingCustomClassId.value
+    if (customClassId) {
+      const { error } = await supabase.from('custom_classes').update(payload).eq('id', customClassId)
+      if (error) { savingCustomClass.value = false; return }
+      // Reemplazamos el horario completo — más simple y seguro que reconciliar fecha por
+      // fecha, y de todas formas siempre se reescribe entero desde el mismo calendario.
+      await supabase.from('custom_class_schedules').delete().eq('custom_class_id', customClassId)
+    } else {
+      const { data, error } = await supabase.from('custom_classes').insert({
+        ...payload, created_by: auth.user?.id ?? null,
+      }).select('id').single()
+      if (error || !data) { savingCustomClass.value = false; return }
+      customClassId = data.id
+    }
 
     await supabase.from('custom_class_schedules').insert(
-      classSlots.value.map(slot => ({ custom_class_id: data.id, ...slot })),
+      classSlots.value.map(slot => ({ custom_class_id: customClassId, ...slot })),
     )
     savingCustomClass.value = false
 
-    // El correo con el link de pago lo manda la Edge Function (necesita el secreto de
-    // Resend) — acá solo mostramos el link generado para que el admin también pueda
-    // copiarlo/compartirlo manualmente si quiere.
-    const { data: notifyData } = await supabase.functions.invoke<{ ok: boolean; checkoutUrl: string }>(
-      'custom-class-notify', { body: { customClassId: data.id } },
-    )
-    createdCheckoutUrl.value = notifyData?.checkoutUrl ?? `${window.location.origin}/checkout-clase/${data.id}`
+    // Al crear, el correo con el link de pago lo manda la Edge Function de una vez (necesita
+    // el secreto de Resend) — al editar, no se reenvía solo; el admin usa "Reenviar correo"
+    // en la lista si el estudiante necesita ver los datos actualizados.
+    if (!editingCustomClassId.value) {
+      const { data: notifyData } = await supabase.functions.invoke<{ ok: boolean; checkoutUrl: string }>(
+        'custom-class-notify', { body: { customClassId } },
+      )
+      createdCheckoutUrl.value = notifyData?.checkoutUrl ?? `${window.location.origin}/checkout-clase/${customClassId}`
+    }
 
     await loadSessions()
-    showNewSession.value = false
-    resetNewSessionForm()
+    closeSessionForm()
     return
   }
 
@@ -455,8 +504,7 @@ async function createSession() {
   }))
   await supabase.from('sessions').insert(rows)
   await loadSessions()
-  showNewSession.value = false
-  resetNewSessionForm()
+  closeSessionForm()
 }
 
 async function deleteSession(id: string) {
@@ -1671,7 +1719,7 @@ onMounted(() => switchSection('dashboard'))
               <div class="text-sm font-semibold text-gray-900 flex items-center gap-2">
                 <IconCalendarEvent :size="17" class="text-brand-mint" /> Clases programadas
               </div>
-              <button @click="showNewSession = !showNewSession" class="btn-primary text-sm">
+              <button @click="showNewSession ? closeSessionForm() : openNewSessionForm()" class="btn-primary text-sm">
                 <IconPlus :size="15" /> Nueva clase
               </button>
             </div>
@@ -1695,9 +1743,11 @@ onMounted(() => switchSection('dashboard'))
 
             <!-- Form nueva clase -->
             <div v-if="showNewSession" class="card p-6">
-              <h3 class="font-display text-base font-medium text-gray-900 mb-4">Programar clase</h3>
+              <h3 class="font-display text-base font-medium text-gray-900 mb-4">
+                {{ editingCustomClassId ? 'Editar clase personalizada' : 'Programar clase' }}
+              </h3>
               <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div class="flex flex-col gap-1.5">
+                <div v-if="!editingCustomClassId" class="flex flex-col gap-1.5">
                   <span class="text-xs font-medium text-gray-600">Curso</span>
                   <BaseSelect v-model="newSession.course_id" :options="newSessionCourseOptions" />
                 </div>
@@ -1766,10 +1816,10 @@ onMounted(() => switchSection('dashboard'))
               </div>
 
               <div class="flex gap-2 mt-5">
-                <button @click="createSession" :disabled="savingCustomClass" class="btn-primary text-sm disabled:opacity-50">
+                <button @click="saveSession" :disabled="savingCustomClass" class="btn-primary text-sm disabled:opacity-50">
                   <IconCheck :size="15" /> Guardar clase
                 </button>
-                <button @click="showNewSession = false" class="btn-ghost text-sm">
+                <button @click="closeSessionForm" class="btn-ghost text-sm">
                   Cancelar
                 </button>
               </div>
@@ -1809,6 +1859,10 @@ onMounted(() => switchSection('dashboard'))
                      class="text-xs text-brand-teal hover:underline flex items-center gap-1 flex-shrink-0">
                     <IconExternalLink :size="12" /> Meet
                   </a>
+                  <button @click="startEditCustomClass(c)"
+                          class="p-1.5 rounded-lg hover:bg-gray-50 hover:text-brand-teal transition-colors text-gray-300 flex-shrink-0" title="Editar">
+                    <IconEdit :size="15" />
+                  </button>
                   <button @click="deleteCustomClass(c.id)"
                           class="p-1.5 rounded-lg hover:bg-red-50 hover:text-red-500 transition-colors text-gray-300 flex-shrink-0">
                     <IconTrash :size="15" />
