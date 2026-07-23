@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import { useRoute, RouterLink } from 'vue-router'
+import { useRoute, useRouter, RouterLink } from 'vue-router'
 import { IconArrowLeft, IconLock, IconCheck, IconCalendarEvent } from '@tabler/icons-vue'
 import { supabase } from '@/lib/supabase'
 import { useWompiCharge, type CardFields } from '@/composables/useWompiCharge'
@@ -12,7 +12,8 @@ import type { Database } from '@/types/database'
 type CustomClass = Database['public']['Tables']['custom_classes']['Row']
 type CustomClassSchedule = Database['public']['Tables']['custom_class_schedules']['Row']
 
-const route = useRoute()
+const route  = useRoute()
+const router = useRouter()
 
 const customClass = ref<CustomClass | null>(null)
 const schedules    = ref<CustomClassSchedule[]>([])
@@ -65,6 +66,15 @@ async function loadCustomClass(id: string) {
 watch(() => route.params.id, (id) => { if (id) loadCustomClass(id as string) }, { immediate: true })
 
 onMounted(() => fetchAcceptanceTokens())
+
+// Igual que en el checkout de cursos: un pequeño respiro para que el estudiante vea el
+// "Pago aprobado" antes de llevarlo a su aula, donde queda la clase personalizada visible
+// (pestaña "Mis clases") en vez de dejarlo varado en esta misma pantalla de checkout.
+function goToAula() {
+  setTimeout(() => router.push('/aula?tab=custom-classes'), 1800)
+}
+watch(status, (value) => { if (value === 'approved') goToAula() })
+watch(paypalStatus, (value) => { if (value === 'approved') goToAula() })
 
 function onSubmit(card: CardFields) {
   if (customClass.value) charge(customClass.value.id, card)

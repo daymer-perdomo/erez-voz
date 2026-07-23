@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, watch } from 'vue'
 import { RouterLink } from 'vue-router'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import {
   IconLayoutDashboard, IconWaveSine, IconCalendarEvent,
   IconBooks, IconFileMusic, IconChartLine, IconSettings,
@@ -10,7 +10,7 @@ import {
   IconPlayerStop, IconPlayerPlay, IconPlayerPause, IconLogout, IconArrowRight, IconArrowLeft,
   IconLock, IconLoader2, IconCamera, IconDeviceFloppy,
   IconKey, IconEye, IconEyeOff, IconCreditCard, IconDoor,
-  IconMenu2, IconX, IconHome, IconAlertTriangle,
+  IconMenu2, IconX, IconHome, IconAlertTriangle, IconUser,
 } from '@tabler/icons-vue'
 import AppBadge from '@/components/ui/AppBadge.vue'
 import AppLogo from '@/components/ui/AppLogo.vue'
@@ -28,10 +28,17 @@ const auth        = useAuthStore()
 const subs        = useSubscriptionsStore()
 const courseStore = useCoursesStore()
 const router      = useRouter()
+const route       = useRoute()
 
 // Only evaluate gate after first subscriptions fetch completes
 const subsInitialized = ref(false)
-const gated = computed(() => subsInitialized.value && !subs.loading && subs.active.length === 0)
+// Un estudiante que solo compró una clase personalizada (sin suscripción a ningún curso)
+// también debe poder entrar al aula — de lo contrario quedaría bloqueado en la pantalla de
+// "Acceso restringido" justo después de pagar.
+const gated = computed(() =>
+  subsInitialized.value && !subs.loading &&
+  subs.active.length === 0 && paidCustomClasses.value.length === 0,
+)
 
 // ── Real data ────────────────────────────────────────────────────────────
 type Course = typeof courseStore.courses[number]
@@ -223,6 +230,7 @@ async function loadData(userId: string) {
   await Promise.all([
     subs.fetchSubscriptions(userId),
     courseStore.fetchCourses(),
+    loadCustomClasses(),
   ])
   subsInitialized.value = true
   await loadCourseSchedules()
@@ -384,7 +392,9 @@ async function openGroupClass(gc: MyGroupClass) {
 }
 
 // ── Sidebar ──────────────────────────────────────────────────────────────
-const activeSection = ref('dashboard')
+// Al volver del checkout de una clase personalizada aprobada, CustomClassCheckoutView.vue
+// redirige acá con ?tab=custom-classes para abrir directamente esa pestaña.
+const activeSection = ref(route.query.tab === 'custom-classes' ? 'custom-classes' : 'dashboard')
 type NavObj  = { id: string; label: string; icon: unknown }
 type NavItem = NavObj | string | null
 
@@ -395,6 +405,7 @@ const nav: NavItem[] = [
   'Principal',
   { id: 'dashboard',  label: 'Inicio',           icon: IconLayoutDashboard },
   { id: 'sessions',   label: 'Mis sesiones',      icon: IconCalendarEvent },
+  { id: 'custom-classes', label: 'Mis clases',    icon: IconUser },
   { id: 'courses',    label: 'Mis cursos',         icon: IconBooks },
   'Vocal',
   { id: 'analysis',   label: 'Análisis vocal',    icon: IconWaveSine },
@@ -478,6 +489,45 @@ const upcomingSessions = computed(() =>
 const pastSessions = computed(() =>
   sessions.value.filter(s => new Date(s.starts_at) < new Date())
 )
+
+// ── Clases personalizadas ─────────────────────────────────────────────────
+// A diferencia de "Mis sesiones" (ligadas a una suscripción de curso), estas son clases
+// puntuales que un admin creó y precificó para este estudiante en particular — RLS ya
+// restringe custom_classes a las filas donde student_id = auth.uid(), así que esta consulta
+// nunca puede traer la clase personalizada de otra persona.
+type CustomClassRow = {
+  id: string; title: string; description: string | null
+  meet_link: string | null; status: string
+  custom_class_schedules: { class_date: string; start_time: string; end_time: string }[]
+}
+
+const customClasses        = ref<CustomClassRow[]>([])
+const customClassesLoading = ref(false)
+// Se usa tanto para el gate de acceso al aula como para la lista visible — solo las pagadas
+// cuentan como "acceso"; una pendiente todavía no le da derecho a nada.
+const paidCustomClasses = computed(() => customClasses.value.filter(c => c.status === 'paid'))
+
+async function loadCustomClasses() {
+  if (!auth.user || !supabase) return
+  customClassesLoading.value = true
+  const { data } = await supabase
+    .from('custom_classes')
+    .select('id, title, description, meet_link, status, custom_class_schedules(class_date, start_time, end_time)')
+    .eq('student_id', auth.user.id)
+    .order('created_at', { ascending: false })
+  customClasses.value = (data ?? []) as unknown as CustomClassRow[]
+  customClassesLoading.value = false
+}
+
+function fmtCustomClassSchedule(s: { class_date: string; start_time: string; end_time: string }) {
+  const [y, m, d] = s.class_date.split('-').map(Number)
+  const date = new Date(y, m - 1, d).toLocaleDateString('es-CO', { weekday: 'long', day: 'numeric', month: 'long' })
+  const time = (t: string) => {
+    const [h, min] = t.split(':').map(Number)
+    return new Date(2000, 0, 1, h, min).toLocaleTimeString('es-CO', { hour: 'numeric', minute: '2-digit' })
+  }
+  return `${date} · ${time(s.start_time)} – ${time(s.end_time)}`
+}
 
 // ── Course schedules (calendar assigned by the admin per course) ─────────
 type CourseSchedule = Database['public']['Tables']['course_schedules']['Row'] & {
@@ -1394,6 +1444,57 @@ const liveClasses = computed(() => myGroupClasses.value.filter(gc => isLive(gc.i
                 </div>
               </div>
             </template>
+          </template>
+
+          <!-- ── MIS CLASES PERSONALIZADAS ──────────────────────────────── -->
+          <template v-if="activeSection === 'custom-classes'">
+            <div>
+              <h2 class="font-display text-xl font-light text-gray-900">
+                <strong class="font-semibold">Mis</strong> clases
+              </h2>
+              <p class="text-xs text-gray-400 mt-0.5">Clases personalizadas creadas especialmente para ti.</p>
+            </div>
+
+            <div v-if="customClassesLoading" class="card p-8 text-center text-sm text-gray-400">
+              <IconLoader2 :size="22" class="animate-spin mx-auto mb-2 text-brand-mint" />
+              Cargando clases...
+            </div>
+
+            <div v-else-if="customClasses.length === 0" class="card p-10 text-center">
+              <IconUser :size="32" class="mx-auto mb-3 text-gray-300" />
+              <p class="text-sm font-medium text-gray-500">Todavía no tienes clases personalizadas</p>
+              <p class="text-xs text-gray-400 mt-1">Cuando tu instructora te programe una, aparecerá aquí.</p>
+            </div>
+
+            <div v-else class="card divide-y divide-gray-50 overflow-hidden">
+              <div v-for="c in customClasses" :key="c.id" class="p-6 flex flex-col gap-3">
+                <div class="flex items-start justify-between gap-3">
+                  <div>
+                    <div class="text-sm font-semibold text-gray-900">{{ c.title }}</div>
+                    <p v-if="c.description" class="text-xs text-gray-400 mt-0.5">{{ c.description }}</p>
+                  </div>
+                  <span class="text-[10px] font-medium uppercase tracking-wide px-2 py-0.5 rounded-full flex-shrink-0"
+                        :class="c.status === 'paid' ? 'bg-emerald-50 text-brand-teal' : c.status === 'cancelled' ? 'bg-gray-100 text-gray-400' : 'bg-amber-50 text-amber-600'">
+                    {{ c.status === 'paid' ? 'Pagada' : c.status === 'cancelled' ? 'Cancelada' : 'Pendiente de pago' }}
+                  </span>
+                </div>
+
+                <div v-for="s in [...c.custom_class_schedules].sort((a, b) => a.class_date.localeCompare(b.class_date))" :key="s.class_date"
+                     class="flex items-center gap-1.5 text-xs text-gray-500">
+                  <IconCalendarEvent :size="13" class="text-brand-mint flex-shrink-0" />
+                  {{ fmtCustomClassSchedule(s) }}
+                </div>
+
+                <a v-if="c.status === 'paid' && c.meet_link" :href="c.meet_link" target="_blank"
+                   class="btn-primary text-sm w-fit mt-1">
+                  <IconExternalLink :size="13" /> Unirme a la clase
+                </a>
+                <RouterLink v-else-if="c.status === 'pending'" :to="`/checkout-clase/${c.id}`"
+                            class="btn-primary text-sm w-fit mt-1">
+                  <IconLock :size="13" /> Completar pago
+                </RouterLink>
+              </div>
+            </div>
           </template>
 
           <!-- ── MIS CURSOS ─────────────────────────────────────────────── -->

@@ -141,7 +141,7 @@ function fmtChip(iso: string) {
     </div>
 
     <!-- Único calendario navegable: marca acá los días de clase -->
-    <div class="border border-gray-100 rounded-xl p-3">
+    <div class="border border-gray-100 rounded-xl p-3 max-w-[280px]">
       <div class="flex items-center justify-between mb-2">
         <button type="button" @click="prevMonth"
                 class="p-1 rounded-lg text-gray-400 hover:bg-gray-50 hover:text-brand-teal transition-colors">
