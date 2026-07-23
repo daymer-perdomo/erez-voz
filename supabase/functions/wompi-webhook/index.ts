@@ -7,7 +7,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import {
   sendEmail, paymentConfirmationEmail, welcomeScheduleEmail,
   firstInstallmentFailedEmail, installmentFailedEmail,
-} from './_shared/email.ts'
+} from '../_shared/email.ts'
 
 const EVENTS_SECRET     = Deno.env.get('WOMPI_EVENTS_SECRET')!
 const SUPABASE_URL       = Deno.env.get('SUPABASE_URL')!
@@ -80,7 +80,40 @@ Deno.serve(async (req) => {
     return new Response('OK', { status: 200 })
   }
 
-  // 2. Suscripción de curso pagada de una sola vez (sin cuotas propias).
+  // 2. Clase personalizada (creada por un admin para un solo estudiante). A diferencia de
+  // subscriptions/material_purchases (donde cada intento de pago puede ser una fila nueva),
+  // acá hay UN solo link/fila reutilizable — si Wompi la rechaza, el status pasa a
+  // 'declined' (para que el frontend detecte la resolución vía Realtime/polling, igual que
+  // course/material), pero assertCustomClassPurchasable trata 'declined'/'error' como
+  // reintentable, así el mismo link sigue sirviendo para un nuevo intento.
+  const { data: cc, error: ccError } = await admin
+    .from('custom_classes')
+    .update({
+      status: mappedStatus === 'completed' ? 'paid' : mappedStatus,
+      wompi_transaction_id: transaction.id,
+      ...(mappedStatus === 'completed' ? { paid_at: new Date().toISOString() } : {}),
+    })
+    .eq('payment_reference', transaction.reference)
+    .eq('status', 'pending')
+    .select('id, title, meet_link, student:profiles!custom_classes_student_id_fkey(full_name, email)')
+  if (ccError) { console.error('Error actualizando custom_classes', ccError); return new Response('Internal error', { status: 500 }) }
+  if (cc && cc.length > 0) {
+    const row = cc[0] as any
+    if (mappedStatus === 'completed' && row.student?.email) {
+      const { subject, html } = paymentConfirmationEmail({
+        studentName: row.student.full_name ?? 'hola',
+        itemTitle:   row.title,
+        amountCents: transaction.amount_in_cents ?? 0,
+        currency:    transaction.currency ?? 'COP',
+        kind: 'custom_class',
+        meetLink: row.meet_link,
+      })
+      await sendEmail(row.student.email, subject, html)
+    }
+    return new Response('OK', { status: 200 })
+  }
+
+  // 3. Suscripción de curso pagada de una sola vez (sin cuotas propias).
   const subsPatch: Record<string, unknown> = {
     status: mappedStatus === 'completed' ? 'active' : mappedStatus,
     wompi_transaction_id: transaction.id,
@@ -118,7 +151,7 @@ Deno.serve(async (req) => {
     return new Response('OK', { status: 200 })
   }
 
-  // 3. Cuota de un plan de pago propio (curso a cuotas).
+  // 4. Cuota de un plan de pago propio (curso a cuotas).
   const installmentStatus = mappedStatus === 'completed' ? 'paid' : 'failed'
   const instPatch: Record<string, unknown> = { status: installmentStatus, wompi_transaction_id: transaction.id }
   if (installmentStatus === 'paid') instPatch.paid_at = new Date().toISOString()

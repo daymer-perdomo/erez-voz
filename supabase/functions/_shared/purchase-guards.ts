@@ -96,3 +96,28 @@ export async function assertMaterialNotAlreadyOwned(admin: ReturnType<typeof cre
 
   if (existing?.status === 'completed') throw new Error(DUPLICATE_MATERIAL_MESSAGE)
 }
+
+// Una clase personalizada la crea un admin para UN estudiante específico (a diferencia de
+// cursos/materiales, que cualquier usuario autenticado puede decidir comprar) — por eso acá
+// no hace falta "reservar" nada contra una carrera de doble clic: solo confirmar que quien
+// paga es realmente el estudiante asignado y que la clase sigue siendo pagable.
+//
+// A diferencia de subscriptions/material_purchases (donde cada intento de pago puede vivir
+// en una fila nueva), una clase personalizada es UN solo link/fila reutilizable — por eso
+// 'declined'/'error' (un intento anterior rechazado) siguen siendo pagables con el mismo
+// link, no solo 'pending'. Únicamente 'paid'/'cancelled' bloquean un nuevo intento.
+export const CUSTOM_CLASS_PURCHASABLE_STATUSES = ['pending', 'declined', 'error'] as const
+
+export async function assertCustomClassPurchasable(admin: ReturnType<typeof createClient>, userId: string, customClassId: string) {
+  const { data: existing } = await admin
+    .from('custom_classes')
+    .select('student_id, status')
+    .eq('id', customClassId)
+    .maybeSingle()
+
+  if (!existing) throw new Error('Clase no encontrada')
+  if (existing.student_id !== userId) throw new Error('Esta clase no está asignada a tu cuenta')
+  if (!(CUSTOM_CLASS_PURCHASABLE_STATUSES as readonly string[]).includes(existing.status)) {
+    throw new Error('Esta clase ya fue pagada o cancelada')
+  }
+}

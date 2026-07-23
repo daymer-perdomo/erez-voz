@@ -67,10 +67,16 @@ type SessionRow = {
   meet_link: string | null; platform: string
   courses: { title: string } | null
 }
+type CustomClassRow = {
+  id: string; title: string; meet_link: string | null
+  status: string; price: number; price_usd: number | null; currency: string
+  student: { full_name: string | null; email: string | null } | null
+  custom_class_schedules: { class_date: string; start_time: string; end_time: string }[]
+}
 type Course = {
   id: string; title: string; description: string | null; level: string
   price: number; currency: string; price_usd: number | null
-  cover_url: string | null; is_active: boolean
+  cover_url: string | null; is_active: boolean; end_date: string | null
 }
 type Material = {
   id: string; title: string; description: string | null
@@ -323,15 +329,32 @@ const TX_STATUS_COLOR: Record<string, string> = {
 }
 
 // ── Sessions ─────────────────────────────────────────────────────────────
-const sessions        = ref<SessionRow[]>([])
-const sessionsLoading = ref(false)
-const showNewSession  = ref(false)
-const courses         = ref<Course[]>([])
+const sessions           = ref<SessionRow[]>([])
+const customClasses      = ref<CustomClassRow[]>([])
+const sessionsLoading    = ref(false)
+const showNewSession     = ref(false)
+const courses            = ref<Course[]>([])
+const students           = ref<Profile[]>([])
+const savingCustomClass  = ref(false)
+const createdCheckoutUrl = ref<string | null>(null)
+
+// Sentinel en el mismo select de "Curso" — no es un id real, dispara el modo "clase
+// personalizada" del formulario (estudiante + precio propio) en vez de ligarla a un curso.
+const CUSTOM_CLASS_OPTION = '__custom__'
 
 const newSession = ref({
-  course_id: '', starts_at: '', ends_at: '',
-  meet_link: '', platform: 'meet',
+  course_id: '', meet_link: '', platform: 'meet',
+  // Solo se usan cuando course_id === CUSTOM_CLASS_OPTION:
+  student_id: '', title: '', description: '',
+  price: 0, price_usd: null as number | null,
 })
+// Antes era un solo datetime-local; ahora el mismo calendario multi-fecha que ya usamos para
+// el horario de cursos (AdminScheduleEditor) — una "Nueva clase" puede generar varias fechas
+// de una sola vez (ej. un curso con clase los martes y jueves, o un paquete de clases
+// personalizadas), en vez de repetir el formulario una fecha a la vez.
+type ClassSlot = { class_date: string; start_time: string; end_time: string }
+const classSlots = ref<ClassSlot[]>([])
+
 const platformOptions = [
   { value: 'meet', label: 'Google Meet' },
   { value: 'zoom', label: 'Zoom' },
@@ -339,20 +362,32 @@ const platformOptions = [
 ]
 const newSessionCourseOptions = computed(() => [
   { value: '', label: 'Selecciona un curso' },
+  { value: CUSTOM_CLASS_OPTION, label: 'Clase personalizada' },
   ...courses.value.map(c => ({ value: c.id, label: c.title })),
 ])
 const newClassCourseOptions = computed(() => [
   { value: '', label: 'Sin curso (acceso libre)' },
   ...courses.value.map(c => ({ value: c.id, label: c.title })),
 ])
+const studentOptions = computed(() => [
+  { value: '', label: 'Selecciona un estudiante' },
+  ...students.value.map(s => ({ value: s.id, label: s.full_name ?? s.email ?? s.id })),
+])
+const isCustomClass = computed(() => newSession.value.course_id === CUSTOM_CLASS_OPTION)
 
 async function loadSessions() {
   if (!supabase) return
   sessionsLoading.value = true
-  const { data } = await supabase.from('sessions')
-    .select('*, courses(title)')
-    .order('starts_at', { ascending: true })
-  sessions.value        = (data ?? []) as unknown as SessionRow[]
+  const [{ data: sessionsData }, { data: customData }] = await Promise.all([
+    supabase.from('sessions').select('*, courses(title)').order('starts_at', { ascending: true }),
+    supabase.from('custom_classes')
+      .select(`id, title, meet_link, status, price, price_usd, currency,
+        student:profiles!custom_classes_student_id_fkey(full_name, email),
+        custom_class_schedules(class_date, start_time, end_time)`)
+      .order('created_at', { ascending: false }),
+  ])
+  sessions.value        = (sessionsData ?? []) as unknown as SessionRow[]
+  customClasses.value   = (customData ?? []) as unknown as CustomClassRow[]
   sessionsLoading.value = false
 }
 
@@ -362,20 +397,66 @@ async function loadCourses() {
   courses.value = (data ?? []) as Course[]
 }
 
+async function loadStudents() {
+  if (!supabase) return
+  const { data } = await supabase.from('profiles').select('*').eq('role', 'estudiante').order('full_name')
+  students.value = (data ?? []) as unknown as Profile[]
+}
+
+function resetNewSessionForm() {
+  newSession.value = { course_id: '', meet_link: '', platform: 'meet', student_id: '', title: '', description: '', price: 0, price_usd: null }
+  classSlots.value = []
+}
+
 async function createSession() {
-  if (!supabase || !newSession.value.course_id || !newSession.value.starts_at) return
-  const { data } = await supabase.from('sessions').insert({
+  if (!supabase || classSlots.value.length === 0) return
+
+  if (isCustomClass.value) {
+    if (!newSession.value.student_id || !newSession.value.title) return
+    savingCustomClass.value = true
+    const { data, error } = await supabase.from('custom_classes').insert({
+      student_id:  newSession.value.student_id,
+      title:       newSession.value.title,
+      description: newSession.value.description || null,
+      meet_link:   newSession.value.meet_link || null,
+      platform:    newSession.value.platform,
+      price:       newSession.value.price,
+      price_usd:   newSession.value.price_usd || null,
+      created_by:  auth.user?.id ?? null,
+    }).select('id').single()
+    if (error || !data) { savingCustomClass.value = false; return }
+
+    await supabase.from('custom_class_schedules').insert(
+      classSlots.value.map(slot => ({ custom_class_id: data.id, ...slot })),
+    )
+    savingCustomClass.value = false
+
+    // El correo con el link de pago lo manda la Edge Function (necesita el secreto de
+    // Resend) — acá solo mostramos el link generado para que el admin también pueda
+    // copiarlo/compartirlo manualmente si quiere.
+    const { data: notifyData } = await supabase.functions.invoke<{ ok: boolean; checkoutUrl: string }>(
+      'custom-class-notify', { body: { customClassId: data.id } },
+    )
+    createdCheckoutUrl.value = notifyData?.checkoutUrl ?? `${window.location.origin}/checkout-clase/${data.id}`
+
+    await loadSessions()
+    showNewSession.value = false
+    resetNewSessionForm()
+    return
+  }
+
+  if (!newSession.value.course_id) return
+  const rows = classSlots.value.map(slot => ({
     course_id:  newSession.value.course_id,
-    starts_at:  new Date(newSession.value.starts_at).toISOString(),
-    ends_at:    newSession.value.ends_at
-      ? new Date(newSession.value.ends_at).toISOString()
-      : new Date(new Date(newSession.value.starts_at).getTime() + 60 * 60 * 1000).toISOString(),
+    starts_at:  new Date(`${slot.class_date}T${slot.start_time}`).toISOString(),
+    ends_at:    new Date(`${slot.class_date}T${slot.end_time}`).toISOString(),
     meet_link:  newSession.value.meet_link || null,
     platform:   newSession.value.platform,
-  }).select('*, courses(title)').single()
-  if (data) sessions.value.unshift(data as unknown as SessionRow)
+  }))
+  await supabase.from('sessions').insert(rows)
+  await loadSessions()
   showNewSession.value = false
-  newSession.value = { course_id: '', starts_at: '', ends_at: '', meet_link: '', platform: 'meet' }
+  resetNewSessionForm()
 }
 
 async function deleteSession(id: string) {
@@ -384,12 +465,27 @@ async function deleteSession(id: string) {
   sessions.value = sessions.value.filter(s => s.id !== id)
 }
 
+async function resendCustomClassInvite(id: string) {
+  if (!supabase) return
+  await supabase.functions.invoke('custom-class-notify', { body: { customClassId: id } })
+}
+
+async function deleteCustomClass(id: string) {
+  if (!supabase || !confirm('¿Eliminar esta clase personalizada?')) return
+  await supabase.from('custom_classes').delete().eq('id', id)
+  customClasses.value = customClasses.value.filter(c => c.id !== id)
+}
+
+function copyCheckoutUrl() {
+  if (createdCheckoutUrl.value) navigator.clipboard.writeText(createdCheckoutUrl.value)
+}
+
 // ── Courses management ───────────────────────────────────────────────────
 const coursesLoading   = ref(false)
 const showCourseModal  = ref(false)
 const isCreatingCourse = ref(false)
 const editingCourse    = ref<Course | null>(null)
-const courseForm       = ref({ title: '', description: '', level: 'beginner', price: 0, currency: 'COP', price_usd: null as number | null, is_active: true })
+const courseForm       = ref({ title: '', description: '', level: 'beginner', price: 0, currency: 'COP', price_usd: null as number | null, is_active: true, end_date: null as string | null })
 const levelOptions = [
   { value: 'beginner', label: 'Básico' },
   { value: 'intermediate', label: 'Intermedio' },
@@ -441,7 +537,7 @@ function closeCourseModal() {
 function startNewCourse() {
   isCreatingCourse.value    = true
   editingCourse.value       = null
-  courseForm.value          = { title: '', description: '', level: 'beginner', price: 0, currency: 'COP', price_usd: null, is_active: true }
+  courseForm.value          = { title: '', description: '', level: 'beginner', price: 0, currency: 'COP', price_usd: null, is_active: true, end_date: null }
   coverFile.value           = null
   coverPreview.value        = null
   courseScheduleSlots.value = []
@@ -459,6 +555,7 @@ async function startEditCourse(c: Course) {
     currency:    c.currency,
     price_usd:   c.price_usd,
     is_active:   c.is_active,
+    end_date:    c.end_date,
   }
   coverFile.value       = null
   coverPreview.value    = c.cover_url
@@ -488,6 +585,7 @@ async function saveCourse() {
       currency:    courseForm.value.currency,
       price_usd:   courseForm.value.price_usd || null,
       is_active:   courseForm.value.is_active,
+      end_date:    courseForm.value.end_date || null,
     }).select().single()
 
     if (!error && data) {
@@ -531,6 +629,7 @@ async function saveCourse() {
       currency:    courseForm.value.currency,
       price_usd:   courseForm.value.price_usd || null,
       is_active:   courseForm.value.is_active,
+      end_date:    courseForm.value.end_date || null,
       cover_url,
     }).eq('id', editingCourse.value.id)
 
@@ -656,6 +755,14 @@ function fmtDate(iso: string) {
 }
 function fmtCOP(n: number) {
   return '$' + Number(n).toLocaleString('es-CO') + ' COP'
+}
+
+// Resumen compacto de una clase personalizada con varias fechas: la más próxima + cuántas más.
+function scheduleSummary(schedules: { class_date: string; start_time: string }[]) {
+  if (schedules.length === 0) return 'Sin fechas'
+  const sorted = [...schedules].sort((a, b) => a.class_date.localeCompare(b.class_date))
+  const first = fmtDate(`${sorted[0].class_date}T${sorted[0].start_time}`)
+  return sorted.length > 1 ? `${first} (+${sorted.length - 1} más)` : first
 }
 
 // ── Init ─────────────────────────────────────────────────────────────────
@@ -1019,7 +1126,7 @@ async function switchSection(id: string) {
   if (id === 'users')         { await loadUsers() }
   if (id === 'subscriptions') { await loadSubs() }
   if (id === 'payments')      { await loadTransactions() }
-  if (id === 'sessions')      { await Promise.all([loadSessions(), loadCourses()]) }
+  if (id === 'sessions')      { await Promise.all([loadSessions(), loadCourses(), loadStudents()]) }
   if (id === 'courses')       { await loadCoursesAdmin() }
   if (id === 'groupclasses')  { await Promise.all([loadGroupClasses(), loadCourses()]) }
   if (id === 'instructors')   { await loadInstructors() }
@@ -1569,6 +1676,23 @@ onMounted(() => switchSection('dashboard'))
               </button>
             </div>
 
+            <!-- Link de pago recién generado (clase personalizada) -->
+            <div v-if="createdCheckoutUrl" class="card p-4 bg-emerald-50/50 border border-brand-mint/30 flex items-center gap-3">
+              <IconCheck :size="16" class="text-brand-teal flex-shrink-0" />
+              <div class="flex-1 min-w-0 text-xs">
+                <div class="font-medium text-gray-700">Clase creada — correo con el link enviado al estudiante.</div>
+                <div class="text-brand-teal truncate">{{ createdCheckoutUrl }}</div>
+              </div>
+              <button @click="copyCheckoutUrl"
+                      class="p-1.5 rounded-lg hover:bg-white transition-colors text-gray-400 flex-shrink-0" title="Copiar link">
+                <IconCopy :size="14" />
+              </button>
+              <button @click="createdCheckoutUrl = null"
+                      class="p-1.5 rounded-lg hover:bg-white transition-colors text-gray-400 flex-shrink-0">
+                <IconX :size="14" />
+              </button>
+            </div>
+
             <!-- Form nueva clase -->
             <div v-if="showNewSession" class="card p-6">
               <h3 class="font-display text-base font-medium text-gray-900 mb-4">Programar clase</h3>
@@ -1583,17 +1707,51 @@ onMounted(() => switchSection('dashboard'))
                   <BaseSelect v-model="newSession.platform" :options="platformOptions" />
                 </div>
 
-                <label class="flex flex-col gap-1.5">
-                  <span class="text-xs font-medium text-gray-600">Inicio</span>
-                  <input v-model="newSession.starts_at" type="datetime-local"
-                         class="border border-gray-200 rounded-xl px-3 py-2.5 text-sm outline-none focus:border-brand-mint" />
-                </label>
+                <div class="flex flex-col gap-1.5 md:col-span-2">
+                  <span class="text-xs font-medium text-gray-600">
+                    Fecha{{ classSlots.length > 1 ? 's' : '' }} de la clase
+                  </span>
+                  <AdminScheduleEditor v-model="classSlots" />
+                </div>
 
-                <label class="flex flex-col gap-1.5">
-                  <span class="text-xs font-medium text-gray-600">Fin (opcional)</span>
-                  <input v-model="newSession.ends_at" type="datetime-local"
-                         class="border border-gray-200 rounded-xl px-3 py-2.5 text-sm outline-none focus:border-brand-mint" />
-                </label>
+                <template v-if="isCustomClass">
+                  <div class="flex flex-col gap-1.5">
+                    <span class="text-xs font-medium text-gray-600">Estudiante</span>
+                    <BaseSelect v-model="newSession.student_id" :options="studentOptions" />
+                  </div>
+
+                  <label class="flex flex-col gap-1.5">
+                    <span class="text-xs font-medium text-gray-600">Título de la clase</span>
+                    <input v-model="newSession.title" type="text" placeholder="Ej. Clase de refuerzo vocal"
+                           class="border border-gray-200 rounded-xl px-3 py-2.5 text-sm outline-none focus:border-brand-mint" />
+                  </label>
+
+                  <label class="flex flex-col gap-1.5 md:col-span-2">
+                    <span class="text-xs font-medium text-gray-600">Descripción (opcional)</span>
+                    <textarea v-model="newSession.description" rows="2"
+                              class="border border-gray-200 rounded-xl px-3 py-2.5 text-sm outline-none
+                                     focus:border-brand-mint resize-none"></textarea>
+                  </label>
+
+                  <label class="flex flex-col gap-1.5">
+                    <span class="text-xs font-medium text-gray-600">Precio (COP)</span>
+                    <div class="flex items-center border border-gray-200 rounded-xl px-3 py-2.5 gap-1.5 focus-within:border-brand-mint transition-colors">
+                      <IconCurrencyDollar :size="14" class="text-gray-300 flex-shrink-0" />
+                      <input v-model.number="newSession.price" type="number" min="0"
+                             class="flex-1 text-sm outline-none w-0" />
+                    </div>
+                  </label>
+
+                  <label class="flex flex-col gap-1.5">
+                    <span class="text-xs font-medium text-gray-600">Precio USD (opcional, para PayPal)</span>
+                    <div class="flex items-center border border-gray-200 rounded-xl px-3 py-2.5 gap-1.5 focus-within:border-brand-mint transition-colors">
+                      <IconCurrencyDollar :size="14" class="text-gray-300 flex-shrink-0" />
+                      <input v-model.number="newSession.price_usd" type="number" min="0" step="0.01"
+                             placeholder="Déjalo vacío para no ofrecer PayPal"
+                             class="flex-1 text-sm outline-none w-0" />
+                    </div>
+                  </label>
+                </template>
 
                 <label class="flex flex-col gap-1.5 md:col-span-2">
                   <span class="text-xs font-medium text-gray-600">Link del Meet</span>
@@ -1608,12 +1766,54 @@ onMounted(() => switchSection('dashboard'))
               </div>
 
               <div class="flex gap-2 mt-5">
-                <button @click="createSession" class="btn-primary text-sm">
+                <button @click="createSession" :disabled="savingCustomClass" class="btn-primary text-sm disabled:opacity-50">
                   <IconCheck :size="15" /> Guardar clase
                 </button>
                 <button @click="showNewSession = false" class="btn-ghost text-sm">
                   Cancelar
                 </button>
+              </div>
+            </div>
+
+            <!-- Lista de clases personalizadas -->
+            <div v-if="customClasses.length > 0" class="card overflow-hidden">
+              <div class="px-6 py-3 border-b border-gray-50 text-xs font-semibold text-gray-500 uppercase tracking-wide">
+                Clases personalizadas
+              </div>
+              <div class="divide-y divide-gray-50">
+                <div v-for="c in customClasses" :key="c.id" class="flex items-center gap-4 px-6 py-4">
+                  <div class="w-10 h-10 rounded-xl bg-gray-50 flex items-center justify-center flex-shrink-0">
+                    <IconUser :size="18" class="text-gray-400" />
+                  </div>
+                  <div class="flex-1 min-w-0">
+                    <div class="text-sm font-semibold text-gray-900 flex items-center gap-2">
+                      {{ c.title }}
+                      <span class="text-[10px] font-medium uppercase tracking-wide px-1.5 py-0.5 rounded-full"
+                            :class="c.status === 'paid' ? 'bg-emerald-50 text-brand-teal' : 'bg-amber-50 text-amber-600'">
+                        {{ c.status === 'paid' ? 'Pagada' : c.status === 'cancelled' ? 'Cancelada' : 'Pendiente' }}
+                      </span>
+                    </div>
+                    <div class="flex flex-wrap gap-3 text-xs text-gray-400 mt-0.5">
+                      <span class="flex items-center gap-1">
+                        <IconClock :size="12" /> {{ scheduleSummary(c.custom_class_schedules) }}
+                      </span>
+                      <span>{{ c.student?.full_name ?? c.student?.email }}</span>
+                      <span>${{ c.price.toLocaleString('es-CO') }} {{ c.currency }}</span>
+                    </div>
+                  </div>
+                  <button v-if="c.status === 'pending'" @click="resendCustomClassInvite(c.id)"
+                          class="text-xs font-medium text-brand-teal hover:underline flex items-center gap-1 flex-shrink-0">
+                    <IconRefresh :size="12" /> Reenviar correo
+                  </button>
+                  <a v-if="c.meet_link" :href="c.meet_link" target="_blank"
+                     class="text-xs text-brand-teal hover:underline flex items-center gap-1 flex-shrink-0">
+                    <IconExternalLink :size="12" /> Meet
+                  </a>
+                  <button @click="deleteCustomClass(c.id)"
+                          class="p-1.5 rounded-lg hover:bg-red-50 hover:text-red-500 transition-colors text-gray-300 flex-shrink-0">
+                    <IconTrash :size="15" />
+                  </button>
+                </div>
               </div>
             </div>
 
@@ -1831,12 +2031,20 @@ onMounted(() => switchSection('dashboard'))
                     </div>
                   </div>
 
+                  <!-- Fecha de finalización -->
+                  <label class="flex flex-col gap-1.5">
+                    <span class="text-xs font-medium text-gray-600">Fecha de finalización del curso</span>
+                    <input v-model="courseForm.end_date" type="date"
+                           class="border border-gray-200 rounded-xl px-3 py-2.5 text-sm outline-none focus:border-brand-mint" />
+                    <span class="text-[11px] text-gray-400">Se usa como límite al generar el horario por días fijos de cada mes.</span>
+                  </label>
+
                   <!-- Horario de clases -->
                   <div>
                     <div class="flex items-center justify-between mb-2">
                       <span class="text-xs font-medium text-gray-600">Horario de clases</span>
                     </div>
-                    <AdminScheduleEditor v-model="courseScheduleSlots" />
+                    <AdminScheduleEditor v-model="courseScheduleSlots" :course-end-date="courseForm.end_date" />
                     <p v-if="courseScheduleSlots.length === 0" class="text-[11px] text-amber-600 mt-2">
                       Sin fechas asignadas, los estudiantes no podrán comprar este curso.
                     </p>

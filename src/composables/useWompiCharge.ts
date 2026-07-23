@@ -5,7 +5,7 @@ import { usePurchaseResolution, type PurchaseTable } from './usePurchaseResoluti
 export type WompiChargeStatus =
   | 'idle' | 'tokenizing' | 'charging' | 'processing' | 'approved' | 'declined' | 'error'
 
-type ItemType = 'course' | 'material'
+type ItemType = 'course' | 'material' | 'custom_class'
 
 export interface AcceptanceTokens {
   acceptanceToken: string
@@ -66,8 +66,8 @@ function collectBrowserInfo() {
 }
 
 export function useWompiCharge(type: ItemType) {
-  const table: PurchaseTable = type === 'course' ? 'subscriptions' : 'material_purchases'
-  const successStatus        = type === 'course' ? 'active' : 'completed'
+  const table: PurchaseTable = type === 'course' ? 'subscriptions' : type === 'material' ? 'material_purchases' : 'custom_classes'
+  const successStatus        = type === 'course' ? 'active' : type === 'material' ? 'completed' : 'paid'
 
   const status      = ref<WompiChargeStatus>('idle')
   const error       = ref<string | null>(null)

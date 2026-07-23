@@ -5,7 +5,7 @@ import { usePurchaseResolution } from './usePurchaseResolution'
 export type PaypalChargeStatus =
   | 'idle' | 'creating_order' | 'capturing' | 'processing' | 'approved' | 'declined' | 'error'
 
-type ItemType = 'course' | 'material'
+type ItemType = 'course' | 'material' | 'custom_class'
 
 interface CreateOrderResponse {
   orderId: string
@@ -28,8 +28,9 @@ interface CaptureOrderResponse {
 // composable solo expone lo que esos botones necesitan como callbacks (`createOrder`,
 // `onApprove`), no un flujo de formulario.
 export function usePaypalCharge(type: ItemType) {
-  const table: 'subscriptions' | 'material_purchases' = type === 'course' ? 'subscriptions' : 'material_purchases'
-  const successStatus = type === 'course' ? 'active' : 'completed'
+  const table: 'subscriptions' | 'material_purchases' | 'custom_classes' =
+    type === 'course' ? 'subscriptions' : type === 'material' ? 'material_purchases' : 'custom_classes'
+  const successStatus = type === 'course' ? 'active' : type === 'material' ? 'completed' : 'paid'
 
   const status = ref<PaypalChargeStatus>('idle')
   const error  = ref<string | null>(null)

@@ -36,6 +36,22 @@ const displayedPrice = computed(() => {
   return `$${course.value.price.toLocaleString('es-CO')}`
 })
 
+// "Suscripción mensual" no es coherente para un curso con fecha de finalización fija
+// (no se renueva indefinidamente cada mes) — si el admin definió esa fecha, se muestra
+// en su lugar hasta cuándo tiene acceso el estudiante.
+const courseDurationLabel = computed(() => {
+  if (course.value?.end_date) {
+    const [y, m, d] = course.value.end_date.split('-').map(Number)
+    const formatted = new Date(y, m - 1, d).toLocaleDateString('es-CO', { day: 'numeric', month: 'long', year: 'numeric' })
+    return `Acceso hasta el ${formatted}`
+  }
+  return 'Suscripción mensual'
+})
+
+const levelLabel: Record<string, string> = {
+  beginner: 'Básico', intermediate: 'Intermedio', advanced: 'Avanzado',
+}
+
 const schedules         = ref<Schedule[]>([])
 const schedulesLoading  = ref(true)
 const hasSchedule       = computed(() => schedules.value.length > 0)
@@ -100,12 +116,21 @@ function onPaypalCreateOrder(installmentPlan: number, resolve: (orderId: string)
         <h1 class="font-display font-light text-2xl text-gray-900 mb-1">Confirmar suscripción</h1>
         <p class="text-sm text-gray-400 mb-7">Acceso inmediato al curso al completar el pago.</p>
 
-        <div class="bg-gray-50 rounded-xl p-4 mb-7 flex justify-between items-center">
-          <div>
-            <div class="text-sm font-medium text-gray-800">{{ course.title }}</div>
-            <div class="text-xs text-gray-400 mt-0.5">Suscripción mensual</div>
+        <div class="bg-gray-50 rounded-xl p-4 mb-7">
+          <div class="flex justify-between items-center">
+            <div>
+              <span class="text-[10px] font-semibold uppercase tracking-wider text-brand-teal
+                          bg-emerald-50 px-2 py-0.5 rounded-full">
+                {{ levelLabel[course.level] ?? course.level }}
+              </span>
+              <div class="text-sm font-medium text-gray-800 mt-1.5">{{ course.title }}</div>
+              <div class="text-xs text-gray-400 mt-0.5">{{ courseDurationLabel }}</div>
+            </div>
+            <div class="font-display text-2xl font-light text-gray-900">${{ course.price.toLocaleString('es-CO') }}</div>
           </div>
-          <div class="font-display text-2xl font-light text-gray-900">${{ course.price.toLocaleString('es-CO') }}</div>
+          <p v-if="course.description" class="text-xs text-gray-500 leading-relaxed font-light mt-3 pt-3 border-t border-gray-100">
+            {{ course.description }}
+          </p>
         </div>
 
         <div class="border border-dashed border-amber-300 rounded-xl p-5
@@ -131,15 +156,24 @@ function onPaypalCreateOrder(installmentPlan: number, resolve: (orderId: string)
             Revisa el calendario de clases y confirma que estás de acuerdo antes de pagar.
           </p>
 
-          <div class="bg-gray-50 rounded-xl p-4 mb-7 flex justify-between items-center">
-            <div>
-              <div class="text-sm font-medium text-gray-800">{{ course.title }}</div>
-              <div class="text-xs text-gray-400 mt-0.5">Suscripción mensual</div>
+          <div class="bg-gray-50 rounded-xl p-4 mb-7">
+            <div class="flex justify-between items-center">
+              <div>
+                <span class="text-[10px] font-semibold uppercase tracking-wider text-brand-teal
+                            bg-emerald-50 px-2 py-0.5 rounded-full">
+                  {{ levelLabel[course.level] ?? course.level }}
+                </span>
+                <div class="text-sm font-medium text-gray-800 mt-1.5">{{ course.title }}</div>
+                <div class="text-xs text-gray-400 mt-0.5">{{ courseDurationLabel }}</div>
+              </div>
+              <div class="font-display text-2xl font-light text-gray-900">{{ displayedPrice }}</div>
             </div>
-            <div class="font-display text-2xl font-light text-gray-900">{{ displayedPrice }}</div>
+            <p v-if="course.description" class="text-xs text-gray-500 leading-relaxed font-light mt-3 pt-3 border-t border-gray-100">
+              {{ course.description }}
+            </p>
           </div>
 
-          <ScheduleCalendar :schedules="schedules" />
+          <ScheduleCalendar :schedules="schedules" :end-date="course.end_date" />
         </div>
 
         <div class="card p-6 flex flex-col gap-2 lg:sticky lg:top-6">

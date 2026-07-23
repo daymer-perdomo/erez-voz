@@ -73,14 +73,22 @@ function onPaypalCreateOrder(_installmentPlan: number, resolve: (orderId: string
         <h1 class="font-display font-light text-2xl text-gray-900 mb-1">Confirmar compra</h1>
         <p class="text-sm text-gray-400 mb-7">Descarga inmediata del material completo al completar el pago.</p>
 
-        <div class="bg-gray-50 rounded-xl p-4 mb-7 flex justify-between items-center">
-          <div>
-            <div class="text-sm font-medium text-gray-800">{{ material.title }}</div>
-            <div class="text-xs text-gray-400 mt-0.5">Compra única · descarga permanente</div>
+        <div class="bg-gray-50 rounded-xl p-4 mb-7">
+          <div class="flex justify-between items-center">
+            <div>
+              <div class="text-sm font-medium text-gray-800">{{ material.title }}</div>
+              <div class="text-xs text-gray-400 mt-0.5">
+                Compra única · descarga permanente
+                <template v-if="material.page_count"> · {{ material.page_count }} páginas</template>
+              </div>
+            </div>
+            <div class="font-display text-2xl font-light text-gray-900">
+              {{ displayedPrice }}
+            </div>
           </div>
-          <div class="font-display text-2xl font-light text-gray-900">
-            {{ displayedPrice }}
-          </div>
+          <p v-if="material.description" class="text-xs text-gray-500 leading-relaxed font-light mt-3 pt-3 border-t border-gray-100">
+            {{ material.description }}
+          </p>
         </div>
 
         <p v-if="material.price_usd != null" class="text-xs font-medium text-gray-500 mb-2">Elige cómo pagar</p>
@@ -101,6 +109,11 @@ function onPaypalCreateOrder(_installmentPlan: number, resolve: (orderId: string
                   @click="selectedProvider = 'paypal'">
             <img src="/assets/pasarelas/paypal.webp" alt="Pagar con PayPal" class="h-10 w-auto object-contain" />
           </button>
+        </div>
+
+        <div class="flex items-baseline justify-between mb-5 pb-4 border-b border-gray-100">
+          <span class="text-xs text-gray-400">Total a pagar</span>
+          <span class="font-display text-3xl font-light text-gray-900">{{ displayedPrice }}</span>
         </div>
 
         <WompiCardForm

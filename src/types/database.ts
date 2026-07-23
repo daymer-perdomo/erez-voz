@@ -55,6 +55,7 @@ export type Database = {
           created_at: string
           currency: string
           description: string | null
+          end_date: string | null
           id: string
           instructor_id: string | null
           is_active: boolean
@@ -68,6 +69,7 @@ export type Database = {
           created_at?: string
           currency?: string
           description?: string | null
+          end_date?: string | null
           id?: string
           instructor_id?: string | null
           is_active?: boolean
@@ -81,6 +83,7 @@ export type Database = {
           created_at?: string
           currency?: string
           description?: string | null
+          end_date?: string | null
           id?: string
           instructor_id?: string | null
           is_active?: boolean
@@ -93,6 +96,119 @@ export type Database = {
           {
             foreignKeyName: "courses_instructor_id_fkey"
             columns: ["instructor_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      custom_class_schedules: {
+        Row: {
+          class_date: string
+          created_at: string
+          custom_class_id: string
+          end_time: string
+          id: string
+          start_time: string
+        }
+        Insert: {
+          class_date: string
+          created_at?: string
+          custom_class_id: string
+          end_time: string
+          id?: string
+          start_time: string
+        }
+        Update: {
+          class_date?: string
+          created_at?: string
+          custom_class_id?: string
+          end_time?: string
+          id?: string
+          start_time?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "custom_class_schedules_custom_class_id_fkey"
+            columns: ["custom_class_id"]
+            isOneToOne: false
+            referencedRelation: "custom_classes"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      custom_classes: {
+        Row: {
+          created_at: string
+          created_by: string | null
+          currency: string
+          description: string | null
+          id: string
+          meet_link: string | null
+          paid_at: string | null
+          payment_provider: string | null
+          payment_reference: string | null
+          paypal_capture_id: string | null
+          paypal_order_id: string | null
+          platform: string
+          price: number
+          price_usd: number | null
+          status: string
+          student_id: string
+          title: string
+          wompi_transaction_id: string | null
+        }
+        Insert: {
+          created_at?: string
+          created_by?: string | null
+          currency?: string
+          description?: string | null
+          id?: string
+          meet_link?: string | null
+          paid_at?: string | null
+          payment_provider?: string | null
+          payment_reference?: string | null
+          paypal_capture_id?: string | null
+          paypal_order_id?: string | null
+          platform?: string
+          price?: number
+          price_usd?: number | null
+          status?: string
+          student_id: string
+          title: string
+          wompi_transaction_id?: string | null
+        }
+        Update: {
+          created_at?: string
+          created_by?: string | null
+          currency?: string
+          description?: string | null
+          id?: string
+          meet_link?: string | null
+          paid_at?: string | null
+          payment_provider?: string | null
+          payment_reference?: string | null
+          paypal_capture_id?: string | null
+          paypal_order_id?: string | null
+          platform?: string
+          price?: number
+          price_usd?: number | null
+          status?: string
+          student_id?: string
+          title?: string
+          wompi_transaction_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "custom_classes_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "custom_classes_student_id_fkey"
+            columns: ["student_id"]
             isOneToOne: false
             referencedRelation: "profiles"
             referencedColumns: ["id"]

@@ -65,7 +65,7 @@ Deno.serve(async (req) => {
     if (authError || !user) throw new Error('No autenticado')
 
     const { type, orderId } = await req.json()
-    if (type !== 'course' && type !== 'material') throw new Error('Tipo inválido')
+    if (type !== 'course' && type !== 'material' && type !== 'custom_class') throw new Error('Tipo inválido')
     if (!orderId || typeof orderId !== 'string') throw new Error('orderId inválido')
 
     const admin = createClient(SUPABASE_URL, SERVICE_ROLE_KEY)
@@ -74,11 +74,16 @@ Deno.serve(async (req) => {
     // confiamos en itemId/orderId del cliente a secas para decidir qué marcar como pagado.
     let subRow: { id: string; status: string } | null = null
     let instRow: { id: string; status: string; payment_plan_id: string; installments_count: number; subscription_id: string } | null = null
+    let customClassRow: { id: string; status: string } | null = null
 
     if (type === 'material') {
       const { data } = await admin.from('material_purchases').select('id, status')
         .eq('paypal_order_id', orderId).eq('user_id', user.id).maybeSingle()
       subRow = data
+    } else if (type === 'custom_class') {
+      const { data } = await admin.from('custom_classes').select('id, status')
+        .eq('paypal_order_id', orderId).eq('student_id', user.id).maybeSingle()
+      customClassRow = data
     } else {
       const { data } = await admin.from('subscriptions').select('id, status')
         .eq('paypal_order_id', orderId).eq('user_id', user.id).maybeSingle()
@@ -96,7 +101,7 @@ Deno.serve(async (req) => {
       }
     }
 
-    const row = subRow ?? instRow
+    const row = subRow ?? instRow ?? customClassRow
     if (!row) throw new Error('Orden no encontrada')
 
     if (row.status !== 'pending') {
@@ -126,6 +131,21 @@ Deno.serve(async (req) => {
           amountCents, currency: 'USD', kind: 'material',
         })
         await sendEmail(p.profiles.email, subject, html)
+      }
+    } else if (customClassRow) {
+      const { data: updated } = await admin.from('custom_classes')
+        .update({ status: 'paid', paid_at: new Date().toISOString(), paypal_capture_id: captureId })
+        .eq('id', row.id).eq('status', 'pending')
+        .select('id, title, meet_link, student:profiles!custom_classes_student_id_fkey(full_name, email)')
+        .maybeSingle()
+
+      const p = updated as any
+      if (p?.student?.email) {
+        const { subject, html } = paymentConfirmationEmail({
+          studentName: p.student.full_name ?? 'hola', itemTitle: p.title,
+          amountCents, currency: 'USD', kind: 'custom_class', meetLink: p.meet_link,
+        })
+        await sendEmail(p.student.email, subject, html)
       }
     } else if (instRow) {
       // Cuota 1 de un plan a cuotas propias — extraemos el vault_id devuelto por PayPal

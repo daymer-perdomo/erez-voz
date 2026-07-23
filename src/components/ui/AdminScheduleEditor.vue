@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
-import { IconChevronLeft, IconChevronRight, IconX } from '@tabler/icons-vue'
+import { computed, ref, watch } from 'vue'
+import { IconChevronLeft, IconChevronRight, IconX, IconRepeat } from '@tabler/icons-vue'
 
 type Slot = { class_date: string; start_time: string; end_time: string }
 
-const props = defineProps<{ modelValue: Slot[] }>()
+const props = defineProps<{ modelValue: Slot[]; courseEndDate?: string | null }>()
 const emit  = defineEmits<{ 'update:modelValue': [Slot[]] }>()
 
 const DAY_HEADERS = ['L', 'M', 'X', 'J', 'V', 'S', 'D']
@@ -14,6 +14,61 @@ const pendingEnd   = ref('19:00')
 
 const today = new Date()
 const viewDate = ref(new Date(today.getFullYear(), today.getMonth(), 1))
+
+// ── Repetir el patrón del mes visible en los meses siguientes ────────────────
+// En vez de un segundo calendario/selector de días (confuso: dos calendarios en
+// pantalla), se reutiliza el ÚNICO calendario de abajo como fuente del patrón: el
+// admin marca los días de clase de un mes ahí mismo, y este botón replica esos
+// mismos números de día en cada mes siguiente hasta la fecha de fin del curso.
+const recurEnd = ref(props.courseEndDate ?? '')
+
+// Si el curso todavía no tenía fecha de finalización cuando se abrió el editor, y el
+// admin la completa después en el formulario, reflejarlo acá — pero sin pisar algo que
+// el admin ya haya escrito a mano en este panel.
+watch(() => props.courseEndDate, (value) => {
+  if (value && !recurEnd.value) recurEnd.value = value
+})
+
+function daysInMonth(year: number, month: number) {
+  return new Date(year, month + 1, 0).getDate()
+}
+
+// Días del mes actualmente visible en el calendario que ya tienen clase asignada.
+const currentMonthDays = computed(() => {
+  const year  = viewDate.value.getFullYear()
+  const month = viewDate.value.getMonth()
+  return props.modelValue
+    .map(s => { const [y, m, d] = s.class_date.split('-').map(Number); return { y, m: m - 1, d } })
+    .filter(x => x.y === year && x.m === month)
+    .map(x => x.d)
+    .sort((a, b) => a - b)
+})
+
+function repeatMonthly() {
+  const days = currentMonthDays.value
+  if (days.length === 0 || !recurEnd.value) return
+
+  let year  = viewDate.value.getFullYear()
+  let month = viewDate.value.getMonth()
+  const [ey, em] = recurEnd.value.split('-').map(Number)
+
+  const generated: string[] = []
+  while (year < ey || (year === ey && month <= em - 1)) {
+    for (const day of days) {
+      if (day > daysInMonth(year, month)) continue // ej. día 31 no existe en febrero — se omite ese mes
+      const iso = toISODate(new Date(year, month, day))
+      if (iso <= recurEnd.value) generated.push(iso)
+    }
+    month++
+    if (month > 11) { month = 0; year++ }
+  }
+
+  const merged = new Map(props.modelValue.map(s => [s.class_date, s]))
+  for (const iso of generated) {
+    if (!merged.has(iso)) merged.set(iso, { class_date: iso, start_time: pendingStart.value, end_time: pendingEnd.value })
+  }
+  emit('update:modelValue', Array.from(merged.values()).sort((a, b) => a.class_date.localeCompare(b.class_date)))
+}
 
 function prevMonth() { viewDate.value = new Date(viewDate.value.getFullYear(), viewDate.value.getMonth() - 1, 1) }
 function nextMonth() { viewDate.value = new Date(viewDate.value.getFullYear(), viewDate.value.getMonth() + 1, 1) }
@@ -85,7 +140,7 @@ function fmtChip(iso: string) {
       <span class="text-[11px] text-gray-400">Hora que se asigna a los días que selecciones abajo</span>
     </div>
 
-    <!-- Mini calendario navegable -->
+    <!-- Único calendario navegable: marca acá los días de clase -->
     <div class="border border-gray-100 rounded-xl p-3">
       <div class="flex items-center justify-between mb-2">
         <button type="button" @click="prevMonth"
@@ -112,6 +167,25 @@ function fmtChip(iso: string) {
                   cell.selected && cell.inMonth ? 'bg-brand-teal text-white font-semibold hover:bg-brand-teal' : '',
                 ]">
           {{ cell.day }}
+        </button>
+      </div>
+    </div>
+
+    <!-- Repetir el patrón del mes visible en los meses siguientes -->
+    <div class="mt-2 text-[11px]">
+      <p v-if="currentMonthDays.length === 0" class="text-gray-400">
+        Marca arriba los días de clase de un mes para poder repetirlos cada mes.
+      </p>
+      <div v-else class="flex items-center flex-wrap gap-2">
+        <span class="flex items-center gap-1 text-gray-500">
+          <IconRepeat :size="13" class="text-brand-teal" />
+          Repetir los días {{ currentMonthDays.join(', ') }} de cada mes hasta
+        </span>
+        <input v-model="recurEnd" type="date"
+               class="border border-gray-200 rounded-xl px-2 py-1.5 text-xs outline-none focus:border-brand-mint" />
+        <button type="button" @click="repeatMonthly" :disabled="!recurEnd"
+                class="btn-primary text-xs px-3 py-1.5 disabled:opacity-40">
+          Repetir
         </button>
       </div>
     </div>

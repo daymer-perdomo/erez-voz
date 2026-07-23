@@ -10,8 +10,8 @@
 // siguientes las cobra el cron wompi-installments-cron, reutilizando esa misma fuente.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import {
-  assertNoActiveOrPendingSubscription, assertMaterialNotAlreadyOwned,
-  DUPLICATE_SUBSCRIPTION_MESSAGE, assertValidInstallmentPlan,
+  assertNoActiveOrPendingSubscription, assertMaterialNotAlreadyOwned, assertCustomClassPurchasable,
+  DUPLICATE_SUBSCRIPTION_MESSAGE, assertValidInstallmentPlan, CUSTOM_CLASS_PURCHASABLE_STATUSES,
 } from '../_shared/purchase-guards.ts'
 import { corsHeadersFor } from '../_shared/cors.ts'
 
@@ -81,7 +81,7 @@ Deno.serve(async (req) => {
                        // flujo real de un usuario.
     } = await req.json()
 
-    if (type !== 'course' && type !== 'material') throw new Error('Tipo inválido')
+    if (type !== 'course' && type !== 'material' && type !== 'custom_class') throw new Error('Tipo inválido')
     if (!itemId || typeof itemId !== 'string') throw new Error('itemId inválido')
     if (!cardToken || typeof cardToken !== 'string') throw new Error('Token de tarjeta inválido')
     if (!customerEmail || typeof customerEmail !== 'string') throw new Error('Email inválido')
@@ -101,20 +101,35 @@ Deno.serve(async (req) => {
 
     const admin = createClient(SUPABASE_URL, SERVICE_ROLE_KEY)
 
-    const itemTable = type === 'course' ? 'courses' : 'materials'
-    const { data: item, error: itemError } = await admin
-      .from(itemTable)
-      .select('id, price, currency, is_active')
-      .eq('id', itemId)
-      .eq('is_active', true)
-      .single()
-    if (itemError || !item) throw new Error('Recurso no encontrado')
-
-    const totalAmountInCents = Math.round(Number(item.price) * 100)
-    const currency           = item.currency
+    // Las clases personalizadas no tienen `is_active` (no son un catálogo reutilizable, cada
+    // fila es una clase puntual creada por un admin para un solo estudiante) — se leen aparte.
+    let totalAmountInCents: number
+    let currency: string
+    if (type === 'custom_class') {
+      const { data: customClass, error: ccError } = await admin
+        .from('custom_classes')
+        .select('id, price, currency')
+        .eq('id', itemId)
+        .single()
+      if (ccError || !customClass) throw new Error('Clase no encontrada')
+      totalAmountInCents = Math.round(Number(customClass.price) * 100)
+      currency           = customClass.currency
+    } else {
+      const itemTable = type === 'course' ? 'courses' : 'materials'
+      const { data: item, error: itemError } = await admin
+        .from(itemTable)
+        .select('id, price, currency, is_active')
+        .eq('id', itemId)
+        .eq('is_active', true)
+        .single()
+      if (itemError || !item) throw new Error('Recurso no encontrado')
+      totalAmountInCents = Math.round(Number(item.price) * 100)
+      currency           = item.currency
+    }
 
     if (type === 'course') await assertNoActiveOrPendingSubscription(admin, user.id, itemId)
-    else await assertMaterialNotAlreadyOwned(admin, user.id, itemId)
+    else if (type === 'material') await assertMaterialNotAlreadyOwned(admin, user.id, itemId)
+    else await assertCustomClassPurchasable(admin, user.id, itemId)
 
     // ── Camino simple: pago único (materiales, o curso sin cuotas) ──────────────────────
     if (installmentPlanNum === 1) {
@@ -129,7 +144,7 @@ Deno.serve(async (req) => {
         if (insertError) throw new Error(isDuplicateKeyError(insertError) ? DUPLICATE_SUBSCRIPTION_MESSAGE : insertError.message)
         if (!sub) throw new Error('No se pudo iniciar la suscripción')
         oneTimeSubscriptionId = sub.id
-      } else {
+      } else if (type === 'material') {
         // material_purchases tiene una constraint única (user_id, material_id): un reintento
         // de pago (p.ej. tras un rechazo) debe reescribir la misma fila, no insertar otra.
         const { error: upsertError } = await admin.from('material_purchases').upsert(
@@ -140,6 +155,15 @@ Deno.serve(async (req) => {
           { onConflict: 'user_id,material_id' },
         )
         if (upsertError) throw new Error(upsertError.message)
+      } else {
+        // La fila de custom_classes ya existe (la creó un admin) — solo le asignamos la
+        // referencia de este intento de pago, nunca se inserta ni se upsertea una nueva. El
+        // filtro incluye 'declined'/'error' (no solo 'pending') para permitir reintentar tras
+        // un rechazo anterior con el mismo link — ver assertCustomClassPurchasable.
+        const { error: updateError } = await admin.from('custom_classes')
+          .update({ payment_reference: reference, payment_provider: 'wompi', status: 'pending' })
+          .eq('id', itemId).in('status', CUSTOM_CLASS_PURCHASABLE_STATUSES)
+        if (updateError) throw new Error(updateError.message)
       }
 
       const signature = await sha256Hex(`${reference}${totalAmountInCents}${currency}${INTEGRITY_SECRET}`)
@@ -157,7 +181,7 @@ Deno.serve(async (req) => {
         payment_method: { type: 'CARD', installments: installmentsNum, token: cardToken },
       })
 
-      const purchaseTable = type === 'course' ? 'subscriptions' : 'material_purchases'
+      const purchaseTable = type === 'course' ? 'subscriptions' : type === 'material' ? 'material_purchases' : 'custom_classes'
       await admin.from(purchaseTable)
         .update({ wompi_transaction_id: transaction.id })
         .eq('payment_reference', reference)

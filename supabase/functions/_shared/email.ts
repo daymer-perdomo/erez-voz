@@ -88,14 +88,15 @@ function fmtCOP(cents: number): string {
   return `$${Math.round(cents / 100).toLocaleString('es-CO')}`
 }
 
-// ── Confirmación de pago (cursos y materiales, contado o cuotas) ───────────
+// ── Confirmación de pago (cursos, materiales y clases personalizadas, contado o cuotas) ────
 export function paymentConfirmationEmail(opts: {
   studentName: string
   itemTitle: string
   amountCents: number
   currency: string
-  kind: 'course' | 'material'
+  kind: 'course' | 'material' | 'custom_class'
   installment?: { number: number; total: number; nextDueDate: string | null }
+  meetLink?: string | null
 }): { subject: string; html: string } {
   const amount = `${fmtCOP(opts.amountCents)} ${opts.currency}`
   const inst = opts.installment
@@ -108,13 +109,19 @@ export function paymentConfirmationEmail(opts: {
     ? `Confirmamos el pago de la cuota <strong>${inst.number} de ${inst.total}</strong> de tu curso.`
     : opts.kind === 'course'
       ? 'Confirmamos tu pago — ya tienes acceso completo a tu curso.'
-      : 'Confirmamos tu pago — ya puedes descargar tu material.'
+      : opts.kind === 'material'
+        ? 'Confirmamos tu pago — ya puedes descargar tu material.'
+        : 'Confirmamos tu pago — tu clase personalizada ya está confirmada.'
 
+  const itemLabel = opts.kind === 'course' ? 'Curso' : opts.kind === 'material' ? 'Material' : 'Clase'
   const rows = [
-    { label: opts.kind === 'course' ? 'Curso' : 'Material', value: opts.itemTitle },
+    { label: itemLabel, value: opts.itemTitle },
     { label: 'Monto', value: amount },
   ]
   if (inst?.nextDueDate) rows.push({ label: 'Próxima cuota', value: fmtDate(inst.nextDueDate) })
+
+  const ctaLabel = opts.kind === 'course' ? 'Ir a mi aula' : opts.kind === 'material' ? 'Ir a la tienda' : 'Unirme a la clase'
+  const ctaHref = opts.kind === 'custom_class' ? (opts.meetLink ?? `${APP_URL}/aula`) : `${APP_URL}/${opts.kind === 'course' ? 'aula' : 'tienda'}`
 
   const body = `
     ${badge('Pago aprobado')}
@@ -122,7 +129,43 @@ export function paymentConfirmationEmail(opts: {
     ${paragraph(`Hola ${opts.studentName},`)}
     ${paragraph(intro)}
     ${infoCard(rows)}
-    ${button(opts.kind === 'course' ? 'Ir a mi aula' : 'Ir a la tienda', `${APP_URL}/${opts.kind === 'course' ? 'aula' : 'tienda'}`)}
+    ${(opts.kind !== 'custom_class' || opts.meetLink) ? button(ctaLabel, ctaHref) : ''}
+  `
+  return { subject, html: layout(body, subject) }
+}
+
+// ── Invitación a pagar una clase personalizada (link de checkout dedicado) ─────────────────
+export function customClassInviteEmail(opts: {
+  studentName: string
+  title: string
+  priceLabel: string
+  schedules: Array<{ class_date: string; start_time: string; end_time: string }>
+  checkoutUrl: string
+}): { subject: string; html: string } {
+  const subject = `Tu clase personalizada "${opts.title}" está lista para pagar`
+
+  const sortedSchedules = [...opts.schedules].sort((a, b) => a.class_date.localeCompare(b.class_date))
+  const scheduleRows = sortedSchedules.map(s => `
+    <tr>
+      <td style="padding:10px 0; border-bottom:1px solid #f4f4f2; font-size:13px; color:${BRAND.dark}; text-transform:capitalize;">${fmtDate(s.class_date)}</td>
+      <td style="padding:10px 0; border-bottom:1px solid #f4f4f2; font-size:13px; color:#8a8a85; text-align:right; white-space:nowrap;">
+        ${fmtTime(s.start_time)} – ${fmtTime(s.end_time)}
+      </td>
+    </tr>`).join('')
+  const scheduleBlock = sortedSchedules.length > 0
+    ? `<table role="presentation" width="100%" style="margin:0 0 20px;">${scheduleRows}</table>`
+    : ''
+
+  const body = `
+    ${badge('Clase personalizada', BRAND.dark, '#f4f4f2')}
+    ${heading('Tienes una clase reservada')}
+    ${paragraph(`Hola ${opts.studentName}, te programamos una clase personalizada — para confirmar tu cupo, completa el pago.`)}
+    ${infoCard([
+      { label: 'Clase', value: opts.title },
+      { label: 'Valor', value: opts.priceLabel },
+    ])}
+    ${scheduleBlock}
+    ${button('Pagar ahora', opts.checkoutUrl)}
   `
   return { subject, html: layout(body, subject) }
 }

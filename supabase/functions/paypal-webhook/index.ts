@@ -80,7 +80,27 @@ Deno.serve(async (req) => {
     return new Response('OK', { status: 200 })
   }
 
-  // 2. Suscripción de curso pagada de una sola vez (sin cuotas propias).
+  // 2. Clase personalizada (creada por un admin para un solo estudiante).
+  const { data: cc, error: ccError } = await admin
+    .from('custom_classes')
+    .update({ status: 'paid', paid_at: new Date().toISOString(), paypal_capture_id: captureId })
+    .eq('paypal_order_id', orderId)
+    .eq('status', 'pending')
+    .select('id, title, meet_link, student:profiles!custom_classes_student_id_fkey(full_name, email)')
+  if (ccError) { console.error('Error actualizando custom_classes', ccError); return new Response('Internal error', { status: 500 }) }
+  if (cc && cc.length > 0) {
+    const row = cc[0] as any
+    if (row.student?.email) {
+      const { subject, html } = paymentConfirmationEmail({
+        studentName: row.student.full_name ?? 'hola', itemTitle: row.title,
+        amountCents, currency: 'USD', kind: 'custom_class', meetLink: row.meet_link,
+      })
+      await sendEmail(row.student.email, subject, html)
+    }
+    return new Response('OK', { status: 200 })
+  }
+
+  // 3. Suscripción de curso pagada de una sola vez (sin cuotas propias).
   const { data: sub, error: subError } = await admin
     .from('subscriptions')
     .update({
@@ -107,7 +127,7 @@ Deno.serve(async (req) => {
     return new Response('OK', { status: 200 })
   }
 
-  // 3. Cuota de un plan de pago propio (curso a cuotas con PayPal) — mismo patrón que la
+  // 4. Cuota de un plan de pago propio (curso a cuotas con PayPal) — mismo patrón que la
   // sección de cuotas de wompi-webhook, solo que buscando por paypal_order_id.
   const { data: inst, error: instError } = await admin
     .from('installments')

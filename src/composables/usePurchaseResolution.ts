@@ -3,7 +3,7 @@ import type { RealtimeChannel } from '@supabase/supabase-js'
 import { supabase } from '@/lib/supabase'
 
 export type ResolutionStatus = 'processing' | 'approved' | 'declined'
-export type PurchaseTable = 'subscriptions' | 'material_purchases'
+export type PurchaseTable = 'subscriptions' | 'material_purchases' | 'custom_classes'
 export type FilterColumn = 'id' | 'payment_reference' | 'paypal_order_id'
 
 // Espera de resolución de una compra, agnóstica de proveedor de pago (Wompi, PayPal, ...):
@@ -11,7 +11,7 @@ export type FilterColumn = 'id' | 'payment_reference' | 'paypal_order_id'
 // webhook del proveedor correspondiente resuelva el status final. Extraído de
 // useWompiCharge.ts porque esta lógica no depende de Wompi en absoluto, solo de la tabla y
 // la columna de filtro — usePaypalCharge la reutiliza igual.
-export function usePurchaseResolution(table: PurchaseTable, successStatus: 'active' | 'completed') {
+export function usePurchaseResolution(table: PurchaseTable, successStatus: 'active' | 'completed' | 'paid') {
   const status = ref<ResolutionStatus>('processing')
   let channel: RealtimeChannel | null = null
   let pollTimer: ReturnType<typeof setTimeout> | null = null

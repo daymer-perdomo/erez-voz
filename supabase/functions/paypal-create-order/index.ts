@@ -10,8 +10,8 @@
 // reutilizando ese `paypal_vault_id` (ver payment_plans).
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import {
-  reserveCourseForPaypal, assertMaterialNotAlreadyOwned,
-  DUPLICATE_SUBSCRIPTION_MESSAGE, assertValidInstallmentPlan,
+  reserveCourseForPaypal, assertMaterialNotAlreadyOwned, assertCustomClassPurchasable,
+  DUPLICATE_SUBSCRIPTION_MESSAGE, assertValidInstallmentPlan, CUSTOM_CLASS_PURCHASABLE_STATUSES,
 } from '../_shared/purchase-guards.ts'
 import { paypalRequest } from '../_shared/paypal.ts'
 import { corsHeadersFor } from '../_shared/cors.ts'
@@ -49,7 +49,7 @@ Deno.serve(async (req) => {
     if (authError || !user) throw new Error('No autenticado')
 
     const { type, itemId, installmentPlan } = await req.json()
-    if (type !== 'course' && type !== 'material') throw new Error('Tipo inválido')
+    if (type !== 'course' && type !== 'material' && type !== 'custom_class') throw new Error('Tipo inválido')
     if (!itemId || typeof itemId !== 'string') throw new Error('itemId inválido')
     const installmentPlanNum = Math.max(1, Number(installmentPlan) || 1)
     assertValidInstallmentPlan(installmentPlanNum)
@@ -59,23 +59,38 @@ Deno.serve(async (req) => {
 
     const admin = createClient(SUPABASE_URL, SERVICE_ROLE_KEY)
 
-    const itemTable = type === 'course' ? 'courses' : 'materials'
-    const { data: item, error: itemError } = await admin
-      .from(itemTable)
-      .select('id, price_usd, is_active')
-      .eq('id', itemId)
-      .eq('is_active', true)
-      .single()
-    if (itemError || !item) throw new Error('Recurso no encontrado')
-    if (item.price_usd == null) throw new Error('PayPal no está disponible para este ítem')
+    // Las clases personalizadas no tienen `is_active` (cada fila es una clase puntual creada
+    // por un admin para un solo estudiante, no un catálogo reutilizable) — se leen aparte.
+    let priceUsd: number | null
+    if (type === 'custom_class') {
+      const { data: customClass, error: ccError } = await admin
+        .from('custom_classes')
+        .select('id, price_usd')
+        .eq('id', itemId)
+        .single()
+      if (ccError || !customClass) throw new Error('Clase no encontrada')
+      priceUsd = customClass.price_usd
+    } else {
+      const itemTable = type === 'course' ? 'courses' : 'materials'
+      const { data: item, error: itemError } = await admin
+        .from(itemTable)
+        .select('id, price_usd, is_active')
+        .eq('id', itemId)
+        .eq('is_active', true)
+        .single()
+      if (itemError || !item) throw new Error('Recurso no encontrado')
+      priceUsd = item.price_usd
+    }
+    if (priceUsd == null) throw new Error('PayPal no está disponible para este ítem')
 
     if (type === 'course') await reserveCourseForPaypal(admin, user.id, itemId)
-    else await assertMaterialNotAlreadyOwned(admin, user.id, itemId)
+    else if (type === 'material') await assertMaterialNotAlreadyOwned(admin, user.id, itemId)
+    else await assertCustomClassPurchasable(admin, user.id, itemId)
 
-    // ── Camino simple: pago único (materiales, o curso sin cuotas) ──────────────────────
+    // ── Camino simple: pago único (materiales, clases personalizadas, o curso sin cuotas) ──
     if (installmentPlanNum === 1) {
       const reference = `${type}-${itemId}-${crypto.randomUUID()}`
-      const amountValue = Number(item.price_usd).toFixed(2)
+      const amountValue = Number(priceUsd).toFixed(2)
 
       if (type === 'course') {
         const { error: insertError } = await admin.from('subscriptions').insert({
@@ -83,7 +98,7 @@ Deno.serve(async (req) => {
           payment_provider: 'paypal', payment_reference: reference,
         })
         if (insertError) throw new Error(isDuplicateKeyError(insertError) ? DUPLICATE_SUBSCRIPTION_MESSAGE : insertError.message)
-      } else {
+      } else if (type === 'material') {
         // material_purchases tiene una constraint única (user_id, material_id): un reintento
         // de pago (p.ej. tras cancelar en la ventana de PayPal) debe reescribir la misma fila.
         const { error: upsertError } = await admin.from('material_purchases').upsert(
@@ -95,6 +110,15 @@ Deno.serve(async (req) => {
           { onConflict: 'user_id,material_id' },
         )
         if (upsertError) throw new Error(upsertError.message)
+      } else {
+        // La fila de custom_classes ya existe (la creó un admin) — solo le asignamos la
+        // referencia de este intento de pago, nunca se inserta ni se upsertea una nueva. El
+        // filtro incluye 'declined'/'error' (no solo 'pending') para permitir reintentar tras
+        // un rechazo anterior con el mismo link — ver assertCustomClassPurchasable.
+        const { error: updateError } = await admin.from('custom_classes')
+          .update({ payment_provider: 'paypal', payment_reference: reference, status: 'pending' })
+          .eq('id', itemId).in('status', CUSTOM_CLASS_PURCHASABLE_STATUSES)
+        if (updateError) throw new Error(updateError.message)
       }
 
       const order = await paypalRequest('/v2/checkout/orders', 'POST', {
@@ -105,7 +129,7 @@ Deno.serve(async (req) => {
         }],
       }, `create-${reference}`)
 
-      const purchaseTable = type === 'course' ? 'subscriptions' : 'material_purchases'
+      const purchaseTable = type === 'course' ? 'subscriptions' : type === 'material' ? 'material_purchases' : 'custom_classes'
       await admin.from(purchaseTable)
         .update({ paypal_order_id: order.id })
         .eq('payment_reference', reference)
@@ -125,7 +149,7 @@ Deno.serve(async (req) => {
     if (subError) throw new Error(isDuplicateKeyError(subError) ? DUPLICATE_SUBSCRIPTION_MESSAGE : subError.message)
     if (!subscription) throw new Error('No se pudo iniciar la suscripción')
 
-    const totalAmountCents = Math.round(Number(item.price_usd) * 100)
+    const totalAmountCents = Math.round(Number(priceUsd) * 100)
     const baseCents      = Math.floor(totalAmountCents / installmentPlanNum)
     const remainderCents = totalAmountCents - baseCents * installmentPlanNum
 
