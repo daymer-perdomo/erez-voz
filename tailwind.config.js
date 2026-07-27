@@ -8,6 +8,11 @@ export default {
           mint:  '#9AE4D3',
           teal:  '#5A7B74',
           dark:  '#0f0f0f',
+          salmon:     '#CBA299',
+          'salmon-soft': '#E6C7BD',
+          coffee:     '#8B6F66',
+          wine:       '#6D293C',
+          cream:      '#F7F1EC',
         },
       },
       fontFamily: {

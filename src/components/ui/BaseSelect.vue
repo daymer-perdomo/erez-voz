@@ -15,8 +15,10 @@ const props = withDefaults(defineProps<{
   modelValue: string | number
   options: SelectOption[]
   size?: 'sm' | 'md'
+  accent?: 'cool' | 'warm'
 }>(), {
   size: 'md',
+  accent: 'cool',
 })
 
 const emit = defineEmits<{
@@ -58,7 +60,7 @@ onUnmounted(() => document.removeEventListener('click', onClickOutside))
   <div ref="root" class="relative">
     <button type="button" @click="setOpen(!open)"
             class="w-full flex items-center justify-between gap-2 border border-gray-200 text-left bg-white outline-none transition-colors"
-            :class="[buttonClasses, open ? 'border-brand-mint' : 'hover:border-gray-300']">
+            :class="[buttonClasses, open ? (accent === 'warm' ? 'border-brand-wine' : 'border-brand-mint') : 'hover:border-gray-300']">
       <span class="truncate text-gray-900">{{ selectedLabel }}</span>
       <IconChevronDown :size="size === 'sm' ? 12 : 14" class="text-gray-400 flex-shrink-0 transition-transform" :class="open ? 'rotate-180' : ''" />
     </button>
@@ -67,9 +69,11 @@ onUnmounted(() => document.removeEventListener('click', onClickOutside))
          class="absolute z-20 left-0 right-0 mt-1 max-h-56 overflow-y-auto bg-white border border-gray-100 rounded-xl shadow-lg py-1">
       <button v-for="opt in options" :key="opt.value" type="button" @click="select(opt.value)"
               class="w-full flex items-center justify-between gap-2 px-3 py-2 text-left transition-colors"
-              :class="[size === 'sm' ? 'text-xs' : 'text-sm', opt.value === modelValue ? 'text-brand-teal font-medium bg-emerald-50/60' : 'text-gray-700 hover:bg-gray-50']">
+              :class="[size === 'sm' ? 'text-xs' : 'text-sm', opt.value === modelValue
+                ? (accent === 'warm' ? 'text-brand-wine font-medium bg-brand-cream' : 'text-brand-teal font-medium bg-emerald-50/60')
+                : 'text-gray-700 hover:bg-gray-50']">
         <span class="truncate">{{ opt.label }}</span>
-        <IconCheck v-if="opt.value === modelValue" :size="14" class="text-brand-teal flex-shrink-0" />
+        <IconCheck v-if="opt.value === modelValue" :size="14" :class="accent === 'warm' ? 'text-brand-wine' : 'text-brand-teal'" class="flex-shrink-0" />
       </button>
     </div>
   </div>

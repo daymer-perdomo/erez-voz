@@ -137,6 +137,48 @@ export type Database = {
           },
         ]
       }
+      custom_class_tiers: {
+        Row: {
+          created_at: string
+          currency: string
+          description: string | null
+          display_order: number
+          featured: boolean
+          id: string
+          is_active: boolean
+          name: string
+          price: number
+          price_usd: number | null
+          sessions_count: number
+        }
+        Insert: {
+          created_at?: string
+          currency?: string
+          description?: string | null
+          display_order?: number
+          featured?: boolean
+          id?: string
+          is_active?: boolean
+          name: string
+          price?: number
+          price_usd?: number | null
+          sessions_count: number
+        }
+        Update: {
+          created_at?: string
+          currency?: string
+          description?: string | null
+          display_order?: number
+          featured?: boolean
+          id?: string
+          is_active?: boolean
+          name?: string
+          price?: number
+          price_usd?: number | null
+          sessions_count?: number
+        }
+        Relationships: []
+      }
       custom_classes: {
         Row: {
           created_at: string
@@ -397,6 +439,30 @@ export type Database = {
         }
         Relationships: []
       }
+      legal_pages: {
+        Row: {
+          content: string
+          id: string
+          slug: string
+          title: string
+          updated_at: string
+        }
+        Insert: {
+          content?: string
+          id?: string
+          slug: string
+          title: string
+          updated_at?: string
+        }
+        Update: {
+          content?: string
+          id?: string
+          slug?: string
+          title?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
       material_purchases: {
         Row: {
           id: string
@@ -505,6 +571,24 @@ export type Database = {
           price_usd?: number | null
           title?: string
           type?: string
+        }
+        Relationships: []
+      }
+      newsletter_subscribers: {
+        Row: {
+          created_at: string
+          email: string
+          id: string
+        }
+        Insert: {
+          created_at?: string
+          email: string
+          id?: string
+        }
+        Update: {
+          created_at?: string
+          email?: string
+          id?: string
         }
         Relationships: []
       }
@@ -666,6 +750,27 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      site_settings: {
+        Row: {
+          contact_email: string
+          id: string
+          updated_at: string
+          whatsapp_number: string
+        }
+        Insert: {
+          contact_email?: string
+          id?: string
+          updated_at?: string
+          whatsapp_number?: string
+        }
+        Update: {
+          contact_email?: string
+          id?: string
+          updated_at?: string
+          whatsapp_number?: string
+        }
+        Relationships: []
       }
       subscriptions: {
         Row: {
@@ -861,3 +966,9 @@ export type CompositeTypes<
   : PublicCompositeTypeNameOrOptions extends keyof DefaultSchema["CompositeTypes"]
     ? DefaultSchema["CompositeTypes"][PublicCompositeTypeNameOrOptions]
     : never
+
+export const Constants = {
+  public: {
+    Enums: {},
+  },
+} as const

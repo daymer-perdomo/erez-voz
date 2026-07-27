@@ -66,6 +66,18 @@ const router = createRouter({
       component: () => import('@/views/AuthView.vue'),
     },
     {
+      path: '/terminos',
+      name: 'terms',
+      component: () => import('@/views/LegalPageView.vue'),
+      props: { slug: 'terminos' },
+    },
+    {
+      path: '/privacidad',
+      name: 'privacy',
+      component: () => import('@/views/LegalPageView.vue'),
+      props: { slug: 'privacidad' },
+    },
+    {
       path: '/clase/:slug',
       name: 'class-join',
       component: () => import('@/views/ClassJoinView.vue'),

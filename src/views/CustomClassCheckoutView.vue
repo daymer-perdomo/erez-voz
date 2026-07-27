@@ -87,10 +87,10 @@ function onPaypalCreateOrder(_installmentPlan: number, resolve: (orderId: string
 </script>
 
 <template>
-  <div class="min-h-screen bg-gray-50 py-12 px-6">
+  <div class="min-h-screen bg-brand-cream py-12 px-6">
     <div class="max-w-md mx-auto">
       <RouterLink to="/aula" class="inline-flex items-center gap-1.5 text-sm text-gray-400
-                                    hover:text-brand-teal transition-colors mb-8">
+                                    hover:text-brand-wine transition-colors mb-8">
         <IconArrowLeft :size="16" /> Volver
       </RouterLink>
 
@@ -109,27 +109,29 @@ function onPaypalCreateOrder(_installmentPlan: number, resolve: (orderId: string
         <div class="flex items-center justify-center gap-2 text-sm font-medium text-emerald-600 mb-4">
           <IconCheck :size="16" /> Esta clase ya está pagada
         </div>
-        <div class="bg-gray-50 rounded-xl p-4">
+        <div class="bg-brand-cream rounded-xl p-4">
           <div class="text-sm font-medium text-gray-800">{{ customClass.title }}</div>
           <div v-for="s in sortedSchedules" :key="s.id" class="flex items-center gap-1.5 text-xs text-gray-400 mt-1">
             <IconCalendarEvent :size="12" /> {{ fmtScheduleLine(s) }}
           </div>
         </div>
         <a v-if="customClass.meet_link" :href="customClass.meet_link" target="_blank"
-           class="btn-primary w-full justify-center mt-5">
+           class="inline-flex items-center justify-center gap-2 bg-brand-wine text-white font-semibold
+                  px-6 py-3 rounded-full hover:bg-brand-coffee active:scale-95 transition-all duration-200
+                  w-full mt-5">
           Unirme a la clase
         </a>
       </div>
 
       <div v-else class="card p-8">
         <div class="flex items-center gap-1.5 text-xs font-medium tracking-[2px] uppercase
-                    text-brand-mint mb-5">
+                    text-brand-coffee mb-5">
           <IconLock :size="13" /> Pago seguro
         </div>
         <h1 class="font-display font-light text-2xl text-gray-900 mb-1">Confirmar clase</h1>
         <p class="text-sm text-gray-400 mb-7">Tu clase personalizada quedará confirmada al completar el pago.</p>
 
-        <div class="bg-gray-50 rounded-xl p-4 mb-7">
+        <div class="bg-brand-cream rounded-xl p-4 mb-7">
           <div class="flex justify-between items-center">
             <div>
               <div class="text-sm font-medium text-gray-800">{{ customClass.title }}</div>
@@ -149,16 +151,16 @@ function onPaypalCreateOrder(_installmentPlan: number, resolve: (orderId: string
           <button type="button"
                   class="flex items-center justify-center py-4 rounded-xl border-2 transition-all duration-150"
                   :class="selectedProvider === 'wompi'
-                    ? 'bg-white border-brand-mint shadow-md shadow-brand-mint/10'
-                    : 'bg-gray-50 border-transparent opacity-50 grayscale hover:opacity-80 hover:bg-white'"
+                    ? 'bg-white border-brand-wine shadow-md shadow-brand-wine/10'
+                    : 'bg-brand-cream border-transparent opacity-50 grayscale hover:opacity-80 hover:bg-white'"
                   @click="selectedProvider = 'wompi'">
             <img src="/assets/pasarelas/wompi.webp" alt="Pagar con Wompi" class="h-10 w-auto object-contain" />
           </button>
           <button type="button"
                   class="flex items-center justify-center py-4 rounded-xl border-2 transition-all duration-150"
                   :class="selectedProvider === 'paypal'
-                    ? 'bg-white border-brand-mint shadow-md shadow-brand-mint/10'
-                    : 'bg-gray-50 border-transparent opacity-50 grayscale hover:opacity-80 hover:bg-white'"
+                    ? 'bg-white border-brand-wine shadow-md shadow-brand-wine/10'
+                    : 'bg-brand-cream border-transparent opacity-50 grayscale hover:opacity-80 hover:bg-white'"
                   @click="selectedProvider = 'paypal'">
             <img src="/assets/pasarelas/paypal.webp" alt="Pagar con PayPal" class="h-10 w-auto object-contain" />
           </button>
@@ -177,6 +179,7 @@ function onPaypalCreateOrder(_installmentPlan: number, resolve: (orderId: string
           :error="error"
           :acceptance="acceptance"
           :three-ds="threeDs"
+          accent="warm"
           @submit="onSubmit"
           @retry="reset"
         />
@@ -185,13 +188,17 @@ function onPaypalCreateOrder(_installmentPlan: number, resolve: (orderId: string
           :amount-usd="customClass.price_usd!"
           :status="paypalStatus"
           :error="paypalError"
+          accent="warm"
           @create-order="onPaypalCreateOrder"
           @approve="paypalOnApprove"
           @retry="resetPaypal"
         />
 
         <a v-if="(status === 'approved' || paypalStatus === 'approved') && customClass.meet_link"
-           :href="customClass.meet_link" target="_blank" class="btn-primary w-full justify-center mt-4">
+           :href="customClass.meet_link" target="_blank"
+           class="inline-flex items-center justify-center gap-2 bg-brand-wine text-white font-semibold
+                  px-6 py-3 rounded-full hover:bg-brand-coffee active:scale-95 transition-all duration-200
+                  w-full mt-4">
           Unirme a la clase
         </a>
 

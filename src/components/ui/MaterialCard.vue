@@ -14,22 +14,22 @@ function view() {
 </script>
 
 <template>
-  <div class="card p-6 flex flex-col gap-4 hover:border-brand-mint/40 hover:shadow-lg transition-all duration-200 cursor-pointer"
+  <div class="card p-6 flex flex-col gap-4 hover:border-brand-wine/30 hover:shadow-lg transition-all duration-200 cursor-pointer"
        @click="view">
     <!-- Cover -->
-    <div class="h-36 rounded-xl overflow-hidden bg-gradient-to-br from-emerald-50 to-teal-100 flex items-center justify-center">
+    <div class="h-36 rounded-xl overflow-hidden bg-gradient-to-br from-brand-cream to-brand-salmon-soft flex items-center justify-center">
       <img v-if="material.cover_url" :src="material.cover_url" :alt="material.title"
            class="w-full h-full object-cover" />
-      <IconFileTypePdf v-else :size="40" class="text-brand-teal opacity-50" />
+      <IconFileTypePdf v-else :size="40" class="text-brand-wine opacity-50" />
     </div>
 
     <div class="flex items-start justify-between gap-2">
       <div class="flex items-center gap-2">
-        <span class="text-xs font-semibold uppercase tracking-wider text-brand-teal bg-emerald-50
+        <span class="text-xs font-semibold uppercase tracking-wider text-brand-coffee bg-brand-cream
                      px-2.5 py-0.5 rounded-full flex items-center gap-1">
           <IconFileTypePdf :size="12" /> PDF
         </span>
-        <span v-if="material.page_count" class="text-xs font-medium text-gray-400 bg-gray-100
+        <span v-if="material.page_count" class="text-xs font-medium text-stone-400 bg-stone-100
                      px-2.5 py-0.5 rounded-full flex items-center gap-1">
           <IconFiles :size="12" /> {{ material.page_count }} páginas
         </span>
@@ -47,7 +47,9 @@ function view() {
       </p>
     </div>
 
-    <button class="mt-auto btn-primary text-sm justify-between group" @click.stop="view">
+    <button class="mt-auto inline-flex items-center justify-between gap-2 bg-brand-wine text-white
+                   font-semibold px-6 py-3 rounded-full transition-all duration-200
+                   hover:bg-brand-coffee active:scale-95 text-sm group" @click.stop="view">
       Ver material
       <IconArrowRight :size="16" class="group-hover:translate-x-1 transition-transform" />
     </button>

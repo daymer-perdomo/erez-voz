@@ -15,15 +15,15 @@ const materialSkeletonCount = computed(() => {
 </script>
 
 <template>
-  <div class="min-h-screen bg-gray-50 py-16 px-6">
+  <div class="min-h-screen bg-brand-cream py-16 px-6">
     <div class="max-w-6xl mx-auto">
       <div class="flex items-center gap-2 text-xs font-medium tracking-[2px] uppercase
-                  text-brand-mint mb-3">
+                  text-brand-coffee mb-3">
         <IconShoppingBag :size="14" />
         Tienda
       </div>
       <h1 class="font-display font-light text-4xl text-gray-900 mb-3">
-        Material de <em class="text-brand-teal">estudio</em>
+        Material de <em class="text-brand-wine">estudio</em>
       </h1>
       <p class="text-gray-400 text-sm mb-12 max-w-md leading-relaxed">
         Guías y cartillas descargables creadas por nuestras instructoras para acompañar tu práctica vocal.
@@ -37,21 +37,21 @@ const materialSkeletonCount = computed(() => {
 
         <!-- Skeleton placeholders to complete the row while more materials are on the way -->
         <div v-for="n in materialSkeletonCount" :key="`skeleton-${n}`"
-             class="p-6 flex flex-col gap-4 rounded-2xl border-2 border-dashed border-gray-200 bg-gray-50/60">
-          <div class="h-36 rounded-xl bg-gray-100 flex items-center justify-center">
-            <IconFileTypePdf :size="28" class="text-gray-300" />
+             class="p-6 flex flex-col gap-4 rounded-2xl border-2 border-dashed border-brand-salmon-soft bg-white/50">
+          <div class="h-36 rounded-xl bg-brand-cream flex items-center justify-center">
+            <IconFileTypePdf :size="28" class="text-brand-salmon" />
           </div>
           <div>
-            <span class="text-xs font-semibold uppercase tracking-wider text-gray-400 bg-gray-100 px-2.5 py-0.5 rounded-full">
+            <span class="text-xs font-semibold uppercase tracking-wider text-stone-400 bg-brand-cream px-2.5 py-0.5 rounded-full">
               Próximamente
             </span>
           </div>
           <div>
-            <h3 class="font-display text-lg font-medium text-gray-400 mb-1">Nuevo material en camino</h3>
-            <p class="text-sm text-gray-400 leading-relaxed">Estamos preparando más contenido descargable para ti.</p>
+            <h3 class="font-display text-lg font-medium text-stone-400 mb-1">Nuevo material en camino</h3>
+            <p class="text-sm text-stone-400 leading-relaxed">Estamos preparando más contenido descargable para ti.</p>
           </div>
           <div class="mt-auto inline-flex items-center justify-center gap-2 text-sm font-medium
-                      text-gray-300 border border-dashed border-gray-200 rounded-full px-6 py-3">
+                      text-brand-coffee/70 border border-dashed border-brand-salmon-soft rounded-full px-6 py-3">
             Muy pronto
           </div>
         </div>

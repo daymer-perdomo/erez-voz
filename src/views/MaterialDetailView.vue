@@ -44,18 +44,18 @@ async function downloadFull() {
 </script>
 
 <template>
-  <div class="min-h-screen bg-gray-50 py-12 px-6">
+  <div class="min-h-screen bg-brand-cream py-12 px-6">
     <div class="max-w-3xl mx-auto">
       <RouterLink to="/tienda" class="inline-flex items-center gap-1.5 text-sm text-gray-400
-                                      hover:text-brand-teal transition-colors mb-8">
+                                      hover:text-brand-wine transition-colors mb-8">
         <IconArrowLeft :size="16" /> Volver a la tienda
       </RouterLink>
 
       <div v-if="material" class="card p-8">
         <div class="flex items-start justify-between gap-4 mb-6">
           <div>
-            <span class="text-xs font-semibold uppercase tracking-wider text-brand-teal
-                         bg-emerald-50 px-2.5 py-0.5 rounded-full inline-flex items-center gap-1">
+            <span class="text-xs font-semibold uppercase tracking-wider text-brand-coffee
+                         bg-brand-cream px-2.5 py-0.5 rounded-full inline-flex items-center gap-1">
               <IconFileTypePdf :size="12" /> PDF
             </span>
             <h1 class="font-display font-light text-3xl text-gray-900 mt-3">{{ material.title }}</h1>
@@ -79,27 +79,29 @@ async function downloadFull() {
           <div class="text-xs font-medium text-gray-600 mb-2 flex items-center justify-between">
             <span>Vista previa</span>
             <a v-if="material.preview_url" :href="material.preview_url" target="_blank"
-               class="text-brand-teal hover:underline flex items-center gap-1">
+               class="text-brand-coffee hover:underline flex items-center gap-1">
               Abrir en pestaña nueva <IconExternalLink :size="12" />
             </a>
           </div>
           <iframe v-if="material.preview_url"
                   :src="material.preview_url"
                   class="w-full h-[520px] rounded-xl border border-gray-100 bg-gray-50" />
-          <div v-else class="w-full h-64 rounded-xl border border-dashed border-gray-200 bg-gray-50
-                              flex items-center justify-center text-sm text-gray-400 text-center px-6">
+          <div v-else class="w-full h-64 rounded-xl border border-dashed border-brand-salmon-soft bg-white/50
+                              flex items-center justify-center text-sm text-stone-400 text-center px-6">
             La vista previa aún no está disponible para este material.
           </div>
         </div>
 
         <!-- Acceso -->
         <div v-if="isOwned" class="flex flex-col gap-3">
-          <div class="bg-emerald-50 border border-brand-mint/30 rounded-xl
-                      p-4 text-sm text-brand-teal font-medium text-center">
+          <div class="bg-brand-cream border border-brand-salmon/40 rounded-xl
+                      p-4 text-sm text-brand-wine font-medium text-center">
             Ya tienes este material
           </div>
           <button @click="downloadFull" :disabled="downloading"
-                  class="btn-primary w-full justify-center disabled:opacity-60">
+                  class="inline-flex items-center justify-center gap-2 bg-brand-wine text-white
+                         font-semibold px-6 py-3 rounded-full transition-all duration-200
+                         hover:bg-brand-coffee active:scale-95 w-full disabled:opacity-60">
             <IconLoader2 v-if="downloading" :size="16" class="animate-spin" />
             <IconDownload v-else :size="16" />
             {{ downloading ? 'Preparando descarga...' : 'Descargar PDF completo' }}
@@ -107,7 +109,9 @@ async function downloadFull() {
           <p v-if="downloadError" class="text-xs text-red-500 text-center">{{ downloadError }}</p>
         </div>
         <RouterLink v-else :to="`/tienda/${material.id}/checkout`">
-          <button class="btn-primary w-full justify-center">
+          <button class="inline-flex items-center justify-center gap-2 bg-brand-wine text-white
+                         font-semibold px-6 py-3 rounded-full transition-all duration-200
+                         hover:bg-brand-coffee active:scale-95 w-full">
             <IconLock :size="15" /> Comprar y descargar — ${{ material.price }} {{ material.currency }}
           </button>
         </RouterLink>

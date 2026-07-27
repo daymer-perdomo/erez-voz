@@ -268,18 +268,26 @@ const courseSkeletonCount = computed(() => {
   </section>
 
   <!-- ── INSTRUCTORAS ─────────────────────────────────────────────────── -->
-  <section id="instructoras" class="py-24 px-6 bg-white" v-if="instructors.length > 0">
-    <div class="max-w-6xl mx-auto">
+  <section id="instructoras" class="relative py-32 px-6 overflow-hidden bg-gradient-to-b
+             from-white via-brand-salmon-soft/25 to-gray-50" v-if="instructors.length > 0">
+
+    <!-- decorative blurred blobs -->
+    <div class="absolute w-[380px] h-[380px] rounded-full bg-brand-salmon/25 blur-[100px]
+                -top-24 -right-24 pointer-events-none" aria-hidden="true"></div>
+    <div class="absolute w-[320px] h-[320px] rounded-full bg-brand-wine/15 blur-[100px]
+                bottom-0 -left-16 pointer-events-none" aria-hidden="true"></div>
+
+    <div class="relative max-w-6xl mx-auto">
 
       <!-- Heading -->
       <div class="text-center mb-16">
         <div class="flex items-center gap-2 text-xs font-medium tracking-[2px] uppercase
-                    text-brand-mint justify-center mb-3">
+                    text-brand-coffee justify-center mb-3">
           <IconUser :size="14" />
           Nuestras instructoras
         </div>
         <h2 class="font-display font-light text-[clamp(2rem,4vw,2.8rem)] text-gray-900 leading-snug">
-          Aprende con las <em class="text-brand-teal">mejores</em>
+          Aprende con las <em class="text-brand-wine">mejores</em>
         </h2>
         <p class="text-gray-400 text-sm mt-3 max-w-md mx-auto leading-relaxed">
           Cada instructora trae años de experiencia, técnica y pasión por enseñar.
@@ -298,18 +306,21 @@ const courseSkeletonCount = computed(() => {
 
           <!-- Photo ring -->
           <div class="relative mb-5">
-            <div class="w-36 h-36 rounded-full overflow-hidden bg-gradient-to-br
-                        from-emerald-50 to-teal-100 ring-4 ring-white
+            <div class="absolute inset-0 m-auto w-40 h-40 rounded-full bg-brand-salmon/35
+                        blur-xl group-hover:bg-brand-wine/25 transition-colors duration-300"
+                 aria-hidden="true"></div>
+            <div class="relative w-36 h-36 rounded-full overflow-hidden bg-gradient-to-br
+                        from-brand-cream to-brand-salmon-soft ring-4 ring-white
                         shadow-lg group-hover:shadow-xl transition-shadow duration-300">
               <img v-if="inst.photo_url" :src="inst.photo_url"
                    class="w-full h-full object-cover" />
               <div v-else class="w-full h-full flex items-center justify-center">
-                <IconUser :size="48" class="text-brand-teal/40" />
+                <IconUser :size="48" class="text-brand-wine/40" />
               </div>
             </div>
             <!-- Decorative ring -->
-            <div class="absolute inset-0 rounded-full ring-2 ring-brand-mint/20
-                        group-hover:ring-brand-mint/50 transition-all duration-300 -m-1"></div>
+            <div class="absolute inset-0 rounded-full ring-2 ring-brand-salmon/40
+                        group-hover:ring-brand-wine/60 transition-all duration-300 -m-1"></div>
           </div>
 
           <!-- Info -->
@@ -317,7 +328,8 @@ const courseSkeletonCount = computed(() => {
             {{ inst.full_name }}
           </h3>
           <span v-if="inst.specialty"
-                class="text-xs font-semibold uppercase tracking-[2px] text-brand-mint mb-3">
+                class="text-xs font-semibold uppercase tracking-[2px] text-brand-wine
+                       bg-brand-salmon-soft/50 border border-brand-salmon/40 px-3 py-1 rounded-full mb-3">
             {{ inst.specialty }}
           </span>
           <p v-if="inst.bio"

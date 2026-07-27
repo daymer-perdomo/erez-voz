@@ -11,9 +11,16 @@ const props = withDefaults(defineProps<{
   // Cuotas propias de EresVoz (cobro automático recurrente vía PayPal Vault) — solo
   // aplican a cursos, igual que en WompiCardForm.
   allowInstallmentPlan?: boolean
+  // 'warm' para checkouts de Tienda/Clase Personalizada, 'cool' (default) para Cursos.
+  accent?: 'cool' | 'warm'
 }>(), {
   allowInstallmentPlan: false,
+  accent: 'cool',
 })
+
+const retryBtnClass = computed(() => props.accent === 'warm'
+  ? 'w-full justify-center inline-flex items-center gap-2 bg-brand-wine text-white font-semibold px-6 py-3 rounded-full hover:bg-brand-coffee transition-all duration-200 active:scale-95'
+  : 'btn-primary w-full justify-center')
 
 const emit = defineEmits<{
   createOrder: [installmentPlan: number, resolve: (orderId: string) => void, reject: (err: unknown) => void]
@@ -111,7 +118,7 @@ onUnmounted(() => {
     <div v-show="status === 'idle' || status === 'error'" class="flex flex-col gap-3">
       <div v-if="allowInstallmentPlan && status === 'idle'">
         <label class="text-xs font-medium text-gray-600 mb-1 block">Plan de pago</label>
-        <BaseSelect v-model="installmentPlan" :options="planSelectOptions" @update:open="planSelectOpen = $event" />
+        <BaseSelect v-model="installmentPlan" :options="planSelectOptions" :accent="accent" @update:open="planSelectOpen = $event" />
         <p v-if="installmentPlan > 1" class="text-[11px] text-gray-400 mt-1">
           PayPal guardará tu método de pago para cobrar automáticamente cada cuota mensual.
         </p>
@@ -121,7 +128,7 @@ onUnmounted(() => {
            :class="planSelectOpen ? 'opacity-0 pointer-events-none' : ''" />
       <template v-if="status === 'error'">
         <p v-if="error" class="text-center text-xs text-red-500">{{ error }}</p>
-        <button class="btn-primary w-full justify-center" @click="emit('retry')">
+        <button :class="retryBtnClass" @click="emit('retry')">
           <IconLock :size="15" /> Reintentar pago
         </button>
       </template>

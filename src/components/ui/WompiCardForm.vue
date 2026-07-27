@@ -13,8 +13,11 @@ const props = withDefaults(defineProps<{
   threeDs: ThreeDsChallenge | null
   // Cuotas propias de EresVoz (cobro automático recurrente) — solo aplican a cursos.
   allowInstallmentPlan?: boolean
+  // 'warm' para checkouts de Tienda/Clase Personalizada, 'cool' (default) para Cursos.
+  accent?: 'cool' | 'warm'
 }>(), {
   allowInstallmentPlan: false,
+  accent: 'cool',
 })
 
 const emit = defineEmits<{
@@ -97,6 +100,16 @@ function onSubmit() {
   if (!isValid.value || busy.value) return
   emit('submit', { ...form })
 }
+
+const focusRing = computed(() => props.accent === 'warm' ? 'focus:border-brand-wine' : 'focus:border-brand-mint')
+const linkAccent = computed(() => props.accent === 'warm' ? 'text-brand-coffee' : 'text-brand-teal')
+const checkboxAccent = computed(() => props.accent === 'warm' ? 'accent-brand-wine' : 'accent-brand-teal')
+const submitBtnClass = computed(() => props.accent === 'warm'
+  ? 'w-full justify-center mt-2 disabled:opacity-40 inline-flex items-center gap-2 bg-brand-wine text-white font-semibold px-6 py-3 rounded-full hover:bg-brand-coffee transition-all duration-200 active:scale-95'
+  : 'btn-primary w-full justify-center mt-2 disabled:opacity-40')
+const retryBtnClass = computed(() => props.accent === 'warm'
+  ? 'w-full justify-center inline-flex items-center gap-2 bg-brand-wine text-white font-semibold px-6 py-3 rounded-full hover:bg-brand-coffee transition-all duration-200 active:scale-95'
+  : 'btn-primary w-full justify-center')
 </script>
 
 <template>
@@ -106,40 +119,44 @@ function onSubmit() {
         <label class="text-xs font-medium text-gray-600 mb-1 block">Número de tarjeta</label>
         <input :value="cardNumberDisplay" @input="onCardNumberInput" type="text" inputmode="numeric" maxlength="23"
                placeholder="4242 4242 4242 4242"
-               class="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm outline-none focus:border-brand-mint" />
+               class="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm outline-none"
+               :class="focusRing" />
       </div>
 
       <div>
         <label class="text-xs font-medium text-gray-600 mb-1 block">Nombre del titular</label>
         <input v-model="form.cardHolder" type="text" placeholder="Como aparece en la tarjeta"
-               class="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm outline-none focus:border-brand-mint" />
+               class="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm outline-none"
+               :class="focusRing" />
       </div>
 
       <div class="grid grid-cols-3 gap-2">
         <div>
           <label class="text-xs font-medium text-gray-600 mb-1 block">Mes</label>
-          <BaseSelect v-model="form.expMonth" :options="monthOptions" />
+          <BaseSelect v-model="form.expMonth" :options="monthOptions" :accent="accent" />
         </div>
         <div>
           <label class="text-xs font-medium text-gray-600 mb-1 block">Año</label>
-          <BaseSelect v-model="form.expYear" :options="yearOptions" />
+          <BaseSelect v-model="form.expYear" :options="yearOptions" :accent="accent" />
         </div>
         <div>
           <label class="text-xs font-medium text-gray-600 mb-1 block">CVC</label>
           <input v-model="form.cvc" type="text" inputmode="numeric" maxlength="4" placeholder="123"
-                 class="w-full border border-gray-200 rounded-xl px-2 py-2.5 text-sm outline-none focus:border-brand-mint" />
+                 class="w-full border border-gray-200 rounded-xl px-2 py-2.5 text-sm outline-none"
+                 :class="focusRing" />
         </div>
       </div>
 
       <div>
         <label class="text-xs font-medium text-gray-600 mb-1 block">Correo electrónico</label>
         <input v-model="form.email" type="email" placeholder="tu@correo.com"
-               class="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm outline-none focus:border-brand-mint" />
+               class="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm outline-none"
+               :class="focusRing" />
       </div>
 
       <div v-if="allowInstallmentPlan">
         <label class="text-xs font-medium text-gray-600 mb-1 block">Plan de pago</label>
-        <BaseSelect v-model="form.installmentPlan" :options="planSelectOptions" />
+        <BaseSelect v-model="form.installmentPlan" :options="planSelectOptions" :accent="accent" />
         <p v-if="form.installmentPlan > 1" class="text-[11px] text-gray-400 mt-1">
           Cobramos automáticamente cada cuota mensual a esta misma tarjeta.
         </p>
@@ -147,26 +164,26 @@ function onSubmit() {
 
       <div class="flex flex-col gap-2 mt-1">
         <label class="flex items-start gap-2 text-xs text-gray-600 cursor-pointer">
-          <input v-model="acceptTerms" type="checkbox" class="mt-0.5 w-3.5 h-3.5 accent-brand-teal flex-shrink-0" />
+          <input v-model="acceptTerms" type="checkbox" class="mt-0.5 w-3.5 h-3.5 flex-shrink-0" :class="checkboxAccent" />
           <span>
             Acepto los
             <a v-if="acceptance" :href="acceptance.acceptanceTokenPermalink" target="_blank"
-               class="text-brand-teal hover:underline">términos y condiciones</a>
+               class="hover:underline" :class="linkAccent">términos y condiciones</a>
             <span v-else>términos y condiciones</span> de Wompi.
           </span>
         </label>
         <label class="flex items-start gap-2 text-xs text-gray-600 cursor-pointer">
-          <input v-model="acceptPersonalData" type="checkbox" class="mt-0.5 w-3.5 h-3.5 accent-brand-teal flex-shrink-0" />
+          <input v-model="acceptPersonalData" type="checkbox" class="mt-0.5 w-3.5 h-3.5 flex-shrink-0" :class="checkboxAccent" />
           <span>
             Autorizo el
             <a v-if="acceptance" :href="acceptance.personalAuthPermalink" target="_blank"
-               class="text-brand-teal hover:underline">tratamiento de mis datos personales</a>
+               class="hover:underline" :class="linkAccent">tratamiento de mis datos personales</a>
             <span v-else>tratamiento de mis datos personales</span>.
           </span>
         </label>
       </div>
 
-      <button type="submit" :disabled="!isValid" class="btn-primary w-full justify-center mt-2 disabled:opacity-40">
+      <button type="submit" :disabled="!isValid" :class="submitBtnClass">
         <IconLock :size="15" />
         Pagar ${{ Math.round(amount / form.installmentPlan).toLocaleString('es-CO') }} {{ currency }}
         {{ form.installmentPlan > 1 ? '(cuota 1)' : '' }}
@@ -208,7 +225,7 @@ function onSubmit() {
       <div class="flex items-center gap-2 text-sm font-medium text-red-500">
         <IconX :size="16" /> El pago no fue aprobado.
       </div>
-      <button class="btn-primary w-full justify-center" @click="emit('retry')">Intentar de nuevo</button>
+      <button :class="retryBtnClass" @click="emit('retry')">Intentar de nuevo</button>
     </div>
   </div>
 </template>

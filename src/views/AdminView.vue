@@ -11,6 +11,7 @@ import {
   IconBrandInstagram, IconBrandYoutube, IconGripVertical,
   IconMenu2, IconHome, IconShoppingBag, IconFileTypePdf,
   IconUpload, IconAlertTriangle, IconCoins,
+  IconMessageCircle, IconSettings, IconMail,
 } from '@tabler/icons-vue'
 import { useRouter } from 'vue-router'
 import { supabase } from '@/lib/supabase'
@@ -101,6 +102,9 @@ const nav = [
   { id: 'groupclasses',   label: 'Clases Grupales',   icon: IconDoor },
   { id: 'instructors',    label: 'Instructoras',       icon: IconStar },
   { id: 'materials',      label: 'Tienda',            icon: IconShoppingBag },
+  { id: 'clasetiers',     label: 'Clase Personalizada', icon: IconMessageCircle },
+  { id: 'settings',       label: 'Configuración',      icon: IconSettings },
+  { id: 'newsletter',     label: 'Newsletter',         icon: IconMail },
 ]
 
 // ── Dashboard stats ──────────────────────────────────────────────────────
@@ -820,6 +824,11 @@ type Instructor = {
   photo_url: string | null; instagram_url: string | null; youtube_url: string | null
   is_active: boolean; display_order: number; created_at: string
 }
+type ClaseTier = {
+  id: string; name: string; sessions_count: number; description: string | null
+  price: number; price_usd: number | null; currency: string
+  featured: boolean; display_order: number; is_active: boolean; created_at: string
+}
 
 const instructors          = ref<Instructor[]>([])
 const instructorsLoading   = ref(false)
@@ -956,6 +965,112 @@ async function deleteInstructor(id: string) {
   if (!supabase || !confirm('¿Eliminar esta instructora?')) return
   await supabase.from('instructors').delete().eq('id', id)
   instructors.value = instructors.value.filter(i => i.id !== id)
+}
+
+// ── Clase Personalizada (tiers) ──────────────────────────────────────────
+const claseTiers        = ref<ClaseTier[]>([])
+const claseTiersLoading  = ref(false)
+const showTierForm      = ref(false)
+const isCreatingTier     = ref(true)
+const savingTier         = ref(false)
+const editingTier        = ref<ClaseTier | null>(null)
+
+const tierForm = ref({
+  name: '', sessions_count: 1, description: '',
+  price: 0, price_usd: null as number | null, currency: 'COP',
+  featured: false, display_order: 0,
+})
+
+async function loadClaseTiers() {
+  if (!supabase) return
+  claseTiersLoading.value = true
+  const { data } = await supabase
+    .from('custom_class_tiers').select('*').order('display_order').order('created_at')
+  claseTiers.value = (data ?? []) as ClaseTier[]
+  claseTiersLoading.value = false
+}
+
+function closeTierForm() {
+  showTierForm.value  = false
+  isCreatingTier.value = true
+  editingTier.value    = null
+  tierForm.value       = { name: '', sessions_count: 1, description: '', price: 0, price_usd: null, currency: 'COP', featured: false, display_order: 0 }
+}
+
+function startNewTier() {
+  isCreatingTier.value = true
+  editingTier.value    = null
+  tierForm.value       = { name: '', sessions_count: 1, description: '', price: 0, price_usd: null, currency: 'COP', featured: false, display_order: 0 }
+  showTierForm.value   = true
+}
+
+function toggleNewTierForm() {
+  if (showTierForm.value && isCreatingTier.value) closeTierForm()
+  else startNewTier()
+}
+
+function startEditTier(tier: ClaseTier) {
+  isCreatingTier.value = false
+  editingTier.value    = tier
+  tierForm.value       = {
+    name:           tier.name,
+    sessions_count: tier.sessions_count,
+    description:    tier.description ?? '',
+    price:          tier.price,
+    price_usd:      tier.price_usd,
+    currency:       tier.currency,
+    featured:       tier.featured,
+    display_order:  tier.display_order,
+  }
+  showTierForm.value = true
+}
+
+async function saveTier() {
+  if (!supabase || !tierForm.value.name || !tierForm.value.sessions_count) return
+  savingTier.value = true
+
+  if (isCreatingTier.value) {
+    const { data } = await supabase.from('custom_class_tiers').insert({
+      name:           tierForm.value.name,
+      sessions_count: tierForm.value.sessions_count,
+      description:    tierForm.value.description || null,
+      price:          tierForm.value.price,
+      price_usd:      tierForm.value.price_usd,
+      currency:       tierForm.value.currency,
+      featured:       tierForm.value.featured,
+      display_order:  tierForm.value.display_order,
+    }).select().single()
+    if (data) claseTiers.value.push(data as ClaseTier)
+  } else if (editingTier.value) {
+    await supabase.from('custom_class_tiers').update({
+      name:           tierForm.value.name,
+      sessions_count: tierForm.value.sessions_count,
+      description:    tierForm.value.description || null,
+      price:          tierForm.value.price,
+      price_usd:      tierForm.value.price_usd,
+      currency:       tierForm.value.currency,
+      featured:       tierForm.value.featured,
+      display_order:  tierForm.value.display_order,
+    }).eq('id', editingTier.value.id)
+
+    const idx = claseTiers.value.findIndex(t => t.id === editingTier.value!.id)
+    if (idx !== -1) claseTiers.value[idx] = { ...claseTiers.value[idx], ...tierForm.value }
+  }
+
+  savingTier.value = false
+  closeTierForm()
+}
+
+async function toggleTier(tier: ClaseTier) {
+  if (!supabase) return
+  await supabase.from('custom_class_tiers').update({ is_active: !tier.is_active }).eq('id', tier.id)
+  tier.is_active = !tier.is_active
+}
+
+async function deleteTier(id: string) {
+  if (!supabase || !confirm('¿Eliminar este plan?')) return
+  await supabase.from('custom_class_tiers').delete().eq('id', id)
+  claseTiers.value = claseTiers.value.filter(t => t.id !== id)
 }
 
 // ── Materials (Tienda) ───────────────────────────────────────────────────
@@ -1168,6 +1283,78 @@ async function deleteMaterial(id: string) {
   materials.value = materials.value.filter(m => m.id !== id)
 }
 
+// ── Configuración (contacto + páginas legales) ───────────────────────────
+type SiteSettingsRow = { id: string; whatsapp_number: string; contact_email: string }
+type LegalPage = { id: string; slug: string; title: string; content: string }
+
+const siteSettingsRow   = ref<SiteSettingsRow | null>(null)
+const settingsLoading   = ref(false)
+const savingSettings    = ref(false)
+const settingsForm      = ref({ whatsapp_number: '', contact_email: '' })
+
+const legalPages        = ref<LegalPage[]>([])
+const legalPagesLoading = ref(false)
+const savingLegalSlug   = ref<string | null>(null)
+
+async function loadSettings() {
+  if (!supabase) return
+  settingsLoading.value = true
+  const { data } = await supabase.from('site_settings').select('*').limit(1).maybeSingle()
+  siteSettingsRow.value = data
+  if (data) settingsForm.value = { whatsapp_number: data.whatsapp_number, contact_email: data.contact_email }
+  settingsLoading.value = false
+}
+
+async function saveSettings() {
+  if (!supabase || !siteSettingsRow.value) return
+  savingSettings.value = true
+  await supabase.from('site_settings').update({
+    whatsapp_number: settingsForm.value.whatsapp_number,
+    contact_email:   settingsForm.value.contact_email,
+    updated_at:      new Date().toISOString(),
+  }).eq('id', siteSettingsRow.value.id)
+  savingSettings.value = false
+}
+
+async function loadLegalPages() {
+  if (!supabase) return
+  legalPagesLoading.value = true
+  const { data } = await supabase.from('legal_pages').select('*').order('slug')
+  legalPages.value = (data ?? []) as LegalPage[]
+  legalPagesLoading.value = false
+}
+
+async function saveLegalPage(page: LegalPage) {
+  if (!supabase) return
+  savingLegalSlug.value = page.slug
+  await supabase.from('legal_pages').update({
+    title:      page.title,
+    content:    page.content,
+    updated_at: new Date().toISOString(),
+  }).eq('id', page.id)
+  savingLegalSlug.value = null
+}
+
+// ── Newsletter (suscriptores) ────────────────────────────────────────────
+type NewsletterSubscriber = { id: string; email: string; created_at: string }
+const newsletterSubscribers = ref<NewsletterSubscriber[]>([])
+const newsletterLoading     = ref(false)
+
+async function loadNewsletterSubscribers() {
+  if (!supabase) return
+  newsletterLoading.value = true
+  const { data } = await supabase
+    .from('newsletter_subscribers').select('*').order('created_at', { ascending: false })
+  newsletterSubscribers.value = (data ?? []) as NewsletterSubscriber[]
+  newsletterLoading.value = false
+}
+
+async function deleteNewsletterSubscriber(id: string) {
+  if (!supabase || !confirm('¿Quitar este correo de la lista?')) return
+  await supabase.from('newsletter_subscribers').delete().eq('id', id)
+  newsletterSubscribers.value = newsletterSubscribers.value.filter(s => s.id !== id)
+}
+
 async function switchSection(id: string) {
   activeSection.value = id
   if (id === 'dashboard')     { await loadStats() }
@@ -1179,6 +1366,9 @@ async function switchSection(id: string) {
   if (id === 'groupclasses')  { await Promise.all([loadGroupClasses(), loadCourses()]) }
   if (id === 'instructors')   { await loadInstructors() }
   if (id === 'materials')     { await loadMaterials() }
+  if (id === 'clasetiers')    { await loadClaseTiers() }
+  if (id === 'settings')      { await Promise.all([loadSettings(), loadLegalPages()]) }
+  if (id === 'newsletter')    { await loadNewsletterSubscribers() }
 }
 
 onMounted(() => switchSection('dashboard'))
@@ -1300,7 +1490,7 @@ onMounted(() => switchSection('dashboard'))
 
         <!-- Contenido -->
         <div class="text-[10px] font-bold uppercase tracking-[2px] text-gray-300 px-3 pt-4 pb-1.5">Contenido</div>
-        <button v-for="item in nav.filter(n => ['courses','groupclasses','instructors','materials'].includes(n.id))" :key="item.id"
+        <button v-for="item in nav.filter(n => ['courses','groupclasses','instructors','materials','clasetiers','settings','newsletter'].includes(n.id))" :key="item.id"
                 class="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm transition-all duration-150 text-left w-full group"
                 :class="activeSection === item.id ? 'bg-gradient-to-r from-emerald-50 to-transparent text-gray-900 font-medium' : 'text-gray-500 hover:bg-gray-50 hover:text-gray-800'"
                 @click="() => { switchSection(item.id); closeDrawer() }">
@@ -1380,7 +1570,7 @@ onMounted(() => switchSection('dashboard'))
         <div class="text-[10px] font-bold uppercase tracking-[2px] text-gray-300 px-3 pt-4 pb-1.5">
           Contenido
         </div>
-        <button v-for="item in nav.filter(n => ['courses','groupclasses','instructors','materials'].includes(n.id))"
+        <button v-for="item in nav.filter(n => ['courses','groupclasses','instructors','materials','clasetiers','settings','newsletter'].includes(n.id))"
                 :key="item.id"
                 class="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm transition-all duration-150 text-left w-full group"
                 :class="activeSection === item.id
@@ -2446,6 +2636,154 @@ onMounted(() => switchSection('dashboard'))
             </div>
           </template>
 
+          <!-- ── CLASE PERSONALIZADA (TIERS) ──────────────────────────── -->
+          <template v-if="activeSection === 'clasetiers'">
+            <div>
+              <h2 class="font-display text-xl font-light text-gray-900">
+                <strong class="font-semibold">Clase Personalizada</strong>
+              </h2>
+              <p class="text-xs text-gray-400 mt-0.5">Planes que se muestran en /cursos como puntos de partida.</p>
+            </div>
+
+            <!-- Crear / editar -->
+            <div class="card overflow-hidden">
+              <div class="flex items-center justify-between px-6 py-4 border-b border-gray-50">
+                <div class="flex items-center gap-2 text-sm font-semibold text-gray-900">
+                  <IconMessageCircle :size="16" class="text-brand-mint" />
+                  Planes ({{ claseTiers.length }})
+                </div>
+                <button @click="toggleNewTierForm"
+                        class="btn-primary text-xs py-1.5 px-3">
+                  <IconPlus :size="14" /> Nuevo
+                </button>
+              </div>
+
+              <!-- Formulario crear/editar -->
+              <div v-if="showTierForm" class="px-6 py-5 border-b border-gray-50 bg-gray-50/40">
+                <h3 class="text-sm font-semibold text-gray-900 mb-4">
+                  {{ isCreatingTier ? 'Nuevo plan' : 'Editar plan' }}
+                </h3>
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <label class="flex flex-col gap-1.5">
+                    <span class="text-xs font-medium text-gray-600">Nombre *</span>
+                    <input v-model="tierForm.name" type="text" placeholder="Ej: Ciclo inicial"
+                           class="border border-gray-200 rounded-xl px-3 py-2.5 text-sm outline-none focus:border-brand-mint" />
+                  </label>
+
+                  <label class="flex flex-col gap-1.5">
+                    <span class="text-xs font-medium text-gray-600">Número de sesiones *</span>
+                    <input v-model.number="tierForm.sessions_count" type="number" min="1"
+                           class="border border-gray-200 rounded-xl px-3 py-2.5 text-sm outline-none focus:border-brand-mint" />
+                  </label>
+
+                  <label class="flex flex-col gap-1.5 md:col-span-2">
+                    <span class="text-xs font-medium text-gray-600">Descripción</span>
+                    <textarea v-model="tierForm.description" rows="2"
+                              placeholder="Frase corta describiendo el plan..."
+                              class="border border-gray-200 rounded-xl px-3 py-2.5 text-sm outline-none focus:border-brand-mint resize-none"></textarea>
+                  </label>
+
+                  <label class="flex flex-col gap-1.5">
+                    <span class="text-xs font-medium text-gray-600">Precio *</span>
+                    <input v-model.number="tierForm.price" type="number" min="0" step="1000"
+                           class="border border-gray-200 rounded-xl px-3 py-2.5 text-sm outline-none focus:border-brand-mint" />
+                  </label>
+
+                  <label class="flex flex-col gap-1.5">
+                    <span class="text-xs font-medium text-gray-600">Precio USD (opcional)</span>
+                    <input v-model.number="tierForm.price_usd" type="number" min="0" step="1"
+                           class="border border-gray-200 rounded-xl px-3 py-2.5 text-sm outline-none focus:border-brand-mint" />
+                  </label>
+
+                  <label class="flex flex-col gap-1.5">
+                    <span class="text-xs font-medium text-gray-600">Moneda</span>
+                    <input v-model="tierForm.currency" type="text" placeholder="COP"
+                           class="border border-gray-200 rounded-xl px-3 py-2.5 text-sm outline-none focus:border-brand-mint" />
+                  </label>
+
+                  <label class="flex flex-col gap-1.5">
+                    <span class="text-xs font-medium text-gray-600">Orden de aparición</span>
+                    <input v-model.number="tierForm.display_order" type="number" min="0"
+                           class="border border-gray-200 rounded-xl px-3 py-2.5 text-sm outline-none focus:border-brand-mint" />
+                  </label>
+
+                  <label class="flex items-center gap-2 md:col-span-2">
+                    <input v-model="tierForm.featured" type="checkbox" class="rounded border-gray-300" />
+                    <span class="text-xs font-medium text-gray-600">Destacar como "Más elegido"</span>
+                  </label>
+                </div>
+
+                <div class="flex gap-2 mt-5">
+                  <button @click="saveTier" :disabled="savingTier || !tierForm.name || !tierForm.sessions_count" class="btn-primary text-sm disabled:opacity-60">
+                    <IconLoader2 v-if="savingTier" :size="15" class="animate-spin" />
+                    <IconCheck v-else :size="15" />
+                    {{ savingTier ? 'Guardando...' : (isCreatingTier ? 'Guardar plan' : 'Guardar cambios') }}
+                  </button>
+                  <button @click="closeTierForm" class="btn-ghost text-sm">Cancelar</button>
+                </div>
+              </div>
+
+              <!-- Lista -->
+              <div v-if="claseTiersLoading" class="p-8 text-center text-sm text-gray-400">Cargando...</div>
+              <div v-else-if="claseTiers.length === 0 && !showTierForm"
+                   class="p-12 text-center text-sm text-gray-400">
+                <IconMessageCircle :size="32" class="mx-auto mb-3 opacity-20" />
+                Sin planes todavía. Crea el primero.
+              </div>
+              <div v-else class="divide-y divide-gray-50">
+                <div v-for="tier in claseTiers" :key="tier.id"
+                     class="flex items-center gap-4 px-6 py-4">
+                  <!-- Info -->
+                  <div class="flex-1 min-w-0">
+                    <div class="flex items-center gap-2 flex-wrap">
+                      <span class="text-sm font-semibold text-gray-900 truncate">{{ tier.name }}</span>
+                      <span class="text-[10px] bg-emerald-50 text-brand-teal border border-brand-mint/30
+                                   rounded-full px-2 py-0.5 font-medium flex-shrink-0">
+                        {{ tier.sessions_count }} sesiones
+                      </span>
+                      <span v-if="tier.featured"
+                            class="text-[10px] bg-amber-50 text-amber-600 border border-amber-200
+                                   rounded-full px-2 py-0.5 font-medium flex-shrink-0">
+                        Más elegido
+                      </span>
+                    </div>
+                    <p v-if="tier.description" class="text-xs text-gray-400 mt-0.5 line-clamp-1">{{ tier.description }}</p>
+                    <p class="text-xs text-gray-500 mt-1 font-medium">
+                      ${{ Number(tier.price).toLocaleString('es-CO') }} {{ tier.currency }}
+                      <span v-if="tier.price_usd" class="text-gray-400"> · ${{ tier.price_usd }} USD</span>
+                    </p>
+                  </div>
+
+                  <!-- Order badge -->
+                  <div class="flex items-center gap-1 text-xs text-gray-300 flex-shrink-0">
+                    <IconGripVertical :size="14" />
+                    {{ tier.display_order }}
+                  </div>
+
+                  <!-- Actions -->
+                  <div class="flex items-center gap-1 flex-shrink-0">
+                    <button @click="toggleTier(tier)"
+                            :title="tier.is_active ? 'Desactivar' : 'Activar'"
+                            :class="tier.is_active
+                              ? 'text-brand-teal hover:text-red-400'
+                              : 'text-gray-300 hover:text-brand-teal'"
+                            class="transition-colors">
+                      <component :is="tier.is_active ? IconToggleRight : IconToggleLeft" :size="26" />
+                    </button>
+                    <button @click="startEditTier(tier)"
+                            class="p-1.5 rounded-lg hover:bg-emerald-50 hover:text-brand-teal transition-colors text-gray-400">
+                      <IconEdit :size="15" />
+                    </button>
+                    <button @click="deleteTier(tier.id)"
+                            class="p-1.5 rounded-lg hover:bg-red-50 hover:text-red-500 transition-colors text-gray-300">
+                      <IconTrash :size="15" />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </template>
+
           <!-- ── TIENDA (MATERIALES) ──────────────────────────────────── -->
           <template v-if="activeSection === 'materials'">
             <div>
@@ -2656,6 +2994,107 @@ onMounted(() => switchSection('dashboard'))
                   </button>
                   <button @click="closeMaterialModal" class="btn-ghost text-sm px-4">
                     Cancelar
+                  </button>
+                </div>
+              </div>
+            </div>
+          </template>
+
+          <!-- ── CONFIGURACIÓN (CONTACTO + LEGAL) ────────────────────── -->
+          <template v-if="activeSection === 'settings'">
+            <div>
+              <h2 class="font-display text-xl font-light text-gray-900">
+                <strong class="font-semibold">Configuración</strong>
+              </h2>
+              <p class="text-xs text-gray-400 mt-0.5">Contacto del footer y páginas legales del sitio público.</p>
+            </div>
+
+            <!-- Contacto -->
+            <div class="card overflow-hidden">
+              <div class="flex items-center gap-2 px-6 py-4 border-b border-gray-50 text-sm font-semibold text-gray-900">
+                <IconSettings :size="16" class="text-brand-mint" />
+                Contacto
+              </div>
+              <div v-if="settingsLoading" class="p-8 text-center text-sm text-gray-400">Cargando...</div>
+              <div v-else class="p-6 grid grid-cols-1 md:grid-cols-2 gap-4">
+                <label class="flex flex-col gap-1.5">
+                  <span class="text-xs font-medium text-gray-600">Número de WhatsApp (con indicativo, sin +)</span>
+                  <input v-model="settingsForm.whatsapp_number" type="text" placeholder="573183929212"
+                         class="border border-gray-200 rounded-xl px-3 py-2.5 text-sm outline-none focus:border-brand-mint" />
+                </label>
+                <label class="flex flex-col gap-1.5">
+                  <span class="text-xs font-medium text-gray-600">Correo de contacto</span>
+                  <input v-model="settingsForm.contact_email" type="email" placeholder="contacto@eresvoz.co"
+                         class="border border-gray-200 rounded-xl px-3 py-2.5 text-sm outline-none focus:border-brand-mint" />
+                </label>
+                <div class="md:col-span-2">
+                  <button @click="saveSettings" :disabled="savingSettings" class="btn-primary text-sm disabled:opacity-60">
+                    <IconLoader2 v-if="savingSettings" :size="15" class="animate-spin" />
+                    <IconCheck v-else :size="15" />
+                    {{ savingSettings ? 'Guardando...' : 'Guardar contacto' }}
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Páginas legales -->
+            <div class="card overflow-hidden">
+              <div class="flex items-center gap-2 px-6 py-4 border-b border-gray-50 text-sm font-semibold text-gray-900">
+                <IconSettings :size="16" class="text-brand-mint" />
+                Páginas legales
+              </div>
+              <div v-if="legalPagesLoading" class="p-8 text-center text-sm text-gray-400">Cargando...</div>
+              <div v-else class="divide-y divide-gray-50">
+                <div v-for="page in legalPages" :key="page.id" class="p-6 flex flex-col gap-3">
+                  <label class="flex flex-col gap-1.5">
+                    <span class="text-xs font-medium text-gray-600">Título ({{ page.slug }})</span>
+                    <input v-model="page.title" type="text"
+                           class="border border-gray-200 rounded-xl px-3 py-2.5 text-sm outline-none focus:border-brand-mint" />
+                  </label>
+                  <label class="flex flex-col gap-1.5">
+                    <span class="text-xs font-medium text-gray-600">Contenido (usa una línea en blanco para separar párrafos)</span>
+                    <textarea v-model="page.content" rows="10"
+                              class="border border-gray-200 rounded-xl px-3 py-2.5 text-sm outline-none focus:border-brand-mint resize-y"></textarea>
+                  </label>
+                  <button @click="saveLegalPage(page)" :disabled="savingLegalSlug === page.slug"
+                          class="btn-primary text-sm w-fit disabled:opacity-60">
+                    <IconLoader2 v-if="savingLegalSlug === page.slug" :size="15" class="animate-spin" />
+                    <IconCheck v-else :size="15" />
+                    {{ savingLegalSlug === page.slug ? 'Guardando...' : 'Guardar' }}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </template>
+
+          <!-- ── NEWSLETTER (SUSCRIPTORES) ─────────────────────────────── -->
+          <template v-if="activeSection === 'newsletter'">
+            <div>
+              <h2 class="font-display text-xl font-light text-gray-900">
+                <strong class="font-semibold">Newsletter</strong>
+              </h2>
+              <p class="text-xs text-gray-400 mt-0.5">Correos que se suscribieron desde el footer del sitio.</p>
+            </div>
+
+            <div class="card overflow-hidden">
+              <div class="flex items-center gap-2 px-6 py-4 border-b border-gray-50 text-sm font-semibold text-gray-900">
+                <IconMail :size="16" class="text-brand-mint" />
+                Suscriptores ({{ newsletterSubscribers.length }})
+              </div>
+              <div v-if="newsletterLoading" class="p-8 text-center text-sm text-gray-400">Cargando...</div>
+              <div v-else-if="newsletterSubscribers.length === 0" class="p-12 text-center text-sm text-gray-400">
+                <IconMail :size="32" class="mx-auto mb-3 opacity-20" />
+                Todavía no hay suscriptores.
+              </div>
+              <div v-else class="divide-y divide-gray-50">
+                <div v-for="s in newsletterSubscribers" :key="s.id" class="flex items-center gap-4 px-6 py-3.5">
+                  <div class="flex-1 min-w-0 text-sm text-gray-800 truncate">{{ s.email }}</div>
+                  <div class="text-xs text-gray-400 flex-shrink-0">
+                    {{ new Date(s.created_at).toLocaleDateString('es-CO', { day: '2-digit', month: 'short', year: 'numeric' }) }}
+                  </div>
+                  <button @click="deleteNewsletterSubscriber(s.id)"
+                          class="p-1.5 rounded-lg hover:bg-red-50 hover:text-red-500 transition-colors text-gray-300 flex-shrink-0">
+                    <IconTrash :size="15" />
                   </button>
                 </div>
               </div>

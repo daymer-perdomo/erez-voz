@@ -193,6 +193,14 @@ const TX_STATUS_COLOR: Record<string, string> = {
   refunded:  'bg-amber-50 text-amber-600 border-amber-200',
 }
 
+// Los materiales usan la paleta cálida de Tienda; los cursos siguen con la fría de TX_STATUS_COLOR.
+function txStatusColor(t: { kind: string; status: string }) {
+  if (t.kind !== 'course' && (t.status === 'active' || t.status === 'completed')) {
+    return 'bg-brand-salmon-soft/40 text-brand-wine border-brand-salmon/40'
+  }
+  return TX_STATUS_COLOR[t.status] ?? 'bg-gray-50 text-gray-400 border-gray-200'
+}
+
 const pendingInstallments = computed(() =>
   Object.values(paymentPlans.value)
     .flatMap(p => p.installments.filter(i => i.status === 'pending' || i.status === 'failed'))
@@ -1474,23 +1482,25 @@ const liveClasses = computed(() => myGroupClasses.value.filter(gc => isLive(gc.i
                     <p v-if="c.description" class="text-xs text-gray-400 mt-0.5">{{ c.description }}</p>
                   </div>
                   <span class="text-[10px] font-medium uppercase tracking-wide px-2 py-0.5 rounded-full flex-shrink-0"
-                        :class="c.status === 'paid' ? 'bg-emerald-50 text-brand-teal' : c.status === 'cancelled' ? 'bg-gray-100 text-gray-400' : 'bg-amber-50 text-amber-600'">
+                        :class="c.status === 'paid' ? 'bg-brand-salmon-soft/40 text-brand-wine' : c.status === 'cancelled' ? 'bg-gray-100 text-gray-400' : 'bg-amber-50 text-amber-600'">
                     {{ c.status === 'paid' ? 'Pagada' : c.status === 'cancelled' ? 'Cancelada' : 'Pendiente de pago' }}
                   </span>
                 </div>
 
                 <div v-for="s in [...c.custom_class_schedules].sort((a, b) => a.class_date.localeCompare(b.class_date))" :key="s.class_date"
                      class="flex items-center gap-1.5 text-xs text-gray-500">
-                  <IconCalendarEvent :size="13" class="text-brand-mint flex-shrink-0" />
+                  <IconCalendarEvent :size="13" class="text-brand-wine flex-shrink-0" />
                   {{ fmtCustomClassSchedule(s) }}
                 </div>
 
                 <a v-if="c.status === 'paid' && c.meet_link" :href="c.meet_link" target="_blank"
-                   class="btn-primary text-sm w-fit mt-1">
+                   class="inline-flex items-center gap-2 bg-brand-wine text-white font-semibold text-sm
+                          px-4 py-2 rounded-full hover:bg-brand-coffee active:scale-95 transition-all duration-200 w-fit mt-1">
                   <IconExternalLink :size="13" /> Unirme a la clase
                 </a>
                 <RouterLink v-else-if="c.status === 'pending'" :to="`/checkout-clase/${c.id}`"
-                            class="btn-primary text-sm w-fit mt-1">
+                            class="inline-flex items-center gap-2 bg-brand-wine text-white font-semibold text-sm
+                                   px-4 py-2 rounded-full hover:bg-brand-coffee active:scale-95 transition-all duration-200 w-fit mt-1">
                   <IconLock :size="13" /> Completar pago
                 </RouterLink>
               </div>
@@ -1733,7 +1743,7 @@ const liveClasses = computed(() => myGroupClasses.value.filter(gc => isLive(gc.i
                 <div v-for="t in studentTransactions" :key="`${t.kind}-${t.id}`"
                      class="flex items-center gap-3 p-3.5 rounded-xl border border-gray-100">
                   <span class="text-[10px] font-semibold uppercase tracking-wide px-2 py-0.5 rounded-full flex-shrink-0"
-                        :class="t.kind === 'course' ? 'bg-brand-mint/10 text-brand-teal' : 'bg-gray-100 text-gray-500'">
+                        :class="t.kind === 'course' ? 'bg-brand-mint/10 text-brand-teal' : 'bg-brand-salmon-soft/40 text-brand-wine'">
                     {{ t.kind === 'course' ? 'Curso' : 'Material' }}
                   </span>
                   <div class="flex-1 min-w-0">
@@ -1744,7 +1754,7 @@ const liveClasses = computed(() => myGroupClasses.value.filter(gc => isLive(gc.i
                     </div>
                   </div>
                   <span :class="['text-xs font-semibold px-2.5 py-0.5 rounded-full border flex-shrink-0',
-                                 TX_STATUS_COLOR[t.status] ?? 'bg-gray-50 text-gray-400 border-gray-200']">
+                                 txStatusColor(t)]">
                     {{ TX_STATUS_LABEL[t.status] ?? t.status }}
                   </span>
                 </div>
