@@ -9,6 +9,7 @@ import { useMaterialsStore } from '@/stores/materials'
 import { useMaterialPurchasesStore } from '@/stores/materialPurchases'
 import { useAuthStore } from '@/stores/auth'
 import { supabase } from '@/lib/supabase'
+import ShareButton from '@/components/ui/ShareButton.vue'
 
 const route     = useRoute()
 const store     = useMaterialsStore()
@@ -18,6 +19,16 @@ const auth      = useAuthStore()
 const materialId = computed(() => route.params.id as string)
 const material    = computed(() => store.getMaterial(materialId.value))
 const isOwned      = computed(() => purchases.isOwned(materialId.value))
+
+const shareUrl = computed(() =>
+  `https://kgvzgrpldkhtxfjtucii.supabase.co/functions/v1/share-preview?type=material&id=${materialId.value}`,
+)
+const shareCardData = computed(() => material.value ? {
+  kind: 'material' as const,
+  title: material.value.title,
+  subtitle: `$${material.value.price} ${material.value.currency}`,
+  coverUrl: material.value.cover_url,
+} : undefined)
 
 const downloading = ref(false)
 const downloadError = ref<string | null>(null)
@@ -64,6 +75,12 @@ async function downloadFull() {
             <div class="font-display text-3xl font-light text-gray-900">${{ material.price }}</div>
             <div class="text-xs text-gray-400">{{ material.currency }}</div>
           </div>
+        </div>
+
+        <div class="flex justify-end mb-4">
+          <ShareButton :url="shareUrl" :title="material.title"
+            :text="`Mira este material en eres·voz: ${material.title}`"
+            :card-data="shareCardData" accent="warm" />
         </div>
 
         <p v-if="material.description" class="text-gray-500 leading-relaxed mb-6 font-light">

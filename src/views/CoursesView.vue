@@ -6,6 +6,7 @@ import {
 } from '@tabler/icons-vue'
 import CourseCard from '@/components/ui/CourseCard.vue'
 import AppLogo from '@/components/ui/AppLogo.vue'
+import ShareButton from '@/components/ui/ShareButton.vue'
 import { useCoursesStore } from '@/stores/courses'
 import { useSiteSettingsStore } from '@/stores/siteSettings'
 import { supabase } from '@/lib/supabase'
@@ -256,6 +257,18 @@ onUnmounted(() => {
             Además del catálogo, puedes armar un proceso solo tuyo: primero te escucho, después
             diseñamos el camino juntas, y solo entonces empieza el entrenamiento.
           </p>
+          <div class="flex justify-center mt-5">
+            <ShareButton url="https://eresvoz.online/cursos#clase-personalizada"
+              title="Clase personalizada — eres·voz"
+              text="Mira la clase personalizada de eres·voz: un proceso 1 a 1 diseñado a tu medida 🎤"
+              :card-data="{
+                kind: 'clase',
+                title: 'Clase personalizada',
+                subtitle: 'Un proceso 1 a 1, diseñado a tu medida',
+                coverUrl: instructors[0]?.photo_url,
+              }"
+              accent="warm" />
+          </div>
         </div>
 
         <!-- Who card -->

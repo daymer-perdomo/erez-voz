@@ -6,6 +6,7 @@ import { useCoursesStore } from '@/stores/courses'
 import { useSubscriptionsStore } from '@/stores/subscriptions'
 import { supabase } from '@/lib/supabase'
 import ScheduleCalendar from '@/components/ui/ScheduleCalendar.vue'
+import ShareButton from '@/components/ui/ShareButton.vue'
 import type { Database } from '@/types/database'
 
 type Schedule = Database['public']['Tables']['course_schedules']['Row']
@@ -16,6 +17,16 @@ const subs  = useSubscriptionsStore()
 
 const course = computed(() => store.getCourse(route.params.id as string))
 const isSubscribed = computed(() => subs.isSubscribed(route.params.id as string))
+
+const shareUrl = computed(() =>
+  `https://kgvzgrpldkhtxfjtucii.supabase.co/functions/v1/share-preview?type=course&id=${route.params.id}`,
+)
+const shareCardData = computed(() => course.value ? {
+  kind: 'course' as const,
+  title: course.value.title,
+  subtitle: `$${course.value.price} ${course.value.currency} / mes`,
+  coverUrl: course.value.cover_url,
+} : undefined)
 
 const schedules        = ref<Schedule[]>([])
 const schedulesLoading = ref(true)
@@ -67,6 +78,12 @@ const levelLabel: Record<string, string> = {
             <div class="font-display text-3xl font-light text-gray-900">${{ course.price }}</div>
             <div class="text-xs text-gray-400">{{ course.currency }} / mes</div>
           </div>
+        </div>
+
+        <div class="flex justify-end mb-6 -mt-2">
+          <ShareButton :url="shareUrl" :title="course.title"
+            :text="`Mira este curso en eres·voz: ${course.title}`"
+            :card-data="shareCardData" accent="cool" />
         </div>
 
         <p class="text-gray-500 leading-relaxed mb-8 font-light">{{ course.description }}</p>

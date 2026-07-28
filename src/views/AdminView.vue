@@ -108,20 +108,84 @@ const nav = [
 ]
 
 // ── Dashboard stats ──────────────────────────────────────────────────────
-const stats = ref({ users: 0, activeSubs: 0, upcomingSessions: 0, revenue: 0 })
+const stats = ref({ users: 0, activeSubs: 0, upcomingSessions: 0 })
 
 async function loadStats() {
   if (!supabase) return
   const [u, s, se] = await Promise.all([
     supabase.from('profiles').select('id', { count: 'exact', head: true }),
-    supabase.from('subscriptions').select('courses(price)', { count: 'exact' }).eq('status', 'active'),
+    supabase.from('subscriptions').select('id', { count: 'exact', head: true }).eq('status', 'active'),
     supabase.from('sessions').select('id', { count: 'exact', head: true }).gte('starts_at', new Date().toISOString()),
   ])
   stats.value.users           = u.count ?? 0
   stats.value.activeSubs      = s.count ?? 0
   stats.value.upcomingSessions = se.count ?? 0
-  stats.value.revenue         = (s.data ?? []).reduce((acc, r: any) => acc + (r.courses?.price ?? 0), 0)
 }
+
+// ── Dashboard revenue chart (current month, by provider) ────────────────
+const monthLabel = computed(() => {
+  const s = new Date().toLocaleDateString('es-CO', { month: 'long', year: 'numeric' })
+  return s.charAt(0).toUpperCase() + s.slice(1)
+})
+
+const monthChart = computed(() => {
+  const now = new Date()
+  const y = now.getFullYear()
+  const m = now.getMonth()
+  const daysInMonth = new Date(y, m + 1, 0).getDate()
+  const days = Array.from({ length: daysInMonth }, (_, i) => ({ day: i + 1, wompi: 0, paypal: 0, total: 0 }))
+  let totalWompi = 0
+  let totalPaypal = 0
+
+  for (const t of transactions.value) {
+    const isRevenue = (t.kind === 'course' && t.status === 'active') || (t.kind === 'material' && t.status === 'completed')
+    if (!isRevenue) continue
+    const d = new Date(t.date)
+    if (d.getFullYear() !== y || d.getMonth() !== m) continue
+    const row = days[d.getDate() - 1]
+    if (t.provider === 'wompi')       { row.wompi += t.amount;  totalWompi += t.amount }
+    else if (t.provider === 'paypal') { row.paypal += t.amount; totalPaypal += t.amount }
+    row.total = row.wompi + row.paypal
+  }
+
+  return { days, totalWompi, totalPaypal, total: totalWompi + totalPaypal }
+})
+
+function smoothWavePath(points: { x: number; y: number }[]): string {
+  if (points.length < 2) return ''
+  let d = `M ${points[0].x},${points[0].y}`
+  for (let i = 0; i < points.length - 1; i++) {
+    const p0 = points[i === 0 ? i : i - 1]
+    const p1 = points[i]
+    const p2 = points[i + 1]
+    const p3 = points[i + 2 < points.length ? i + 2 : i + 1]
+    const cp1x = p1.x + (p2.x - p0.x) / 6
+    const cp1y = p1.y + (p2.y - p0.y) / 6
+    const cp2x = p2.x - (p3.x - p1.x) / 6
+    const cp2y = p2.y - (p3.y - p1.y) / 6
+    d += ` C ${cp1x},${cp1y} ${cp2x},${cp2y} ${p2.x},${p2.y}`
+  }
+  return d
+}
+
+const CHART_W = 720
+const CHART_H = 180
+const CHART_PAD = 8
+
+const chartGeometry = computed(() => {
+  const days = monthChart.value.days
+  const maxVal = Math.max(...days.map(d => d.total), 1)
+  const stepX = (CHART_W - CHART_PAD * 2) / Math.max(days.length - 1, 1)
+  const points = days.map((d, i) => ({
+    x: CHART_PAD + i * stepX,
+    y: CHART_H - CHART_PAD - (d.total / maxVal) * (CHART_H - CHART_PAD * 2),
+  }))
+  const linePath = smoothWavePath(points)
+  const areaPath = points.length
+    ? `${linePath} L ${points[points.length - 1].x},${CHART_H} L ${points[0].x},${CHART_H} Z`
+    : ''
+  return { points, linePath, areaPath }
+})
 
 // ── Users ────────────────────────────────────────────────────────────────
 const users        = ref<Profile[]>([])
@@ -1369,7 +1433,7 @@ async function deleteNewsletterSubscriber(id: string) {
 
 async function switchSection(id: string) {
   activeSection.value = id
-  if (id === 'dashboard')     { await loadStats() }
+  if (id === 'dashboard')     { await Promise.all([loadStats(), loadTransactions()]) }
   if (id === 'users')         { await loadUsers() }
   if (id === 'subscriptions') { await loadSubs() }
   if (id === 'payments')      { await loadTransactions() }
@@ -1650,8 +1714,56 @@ onMounted(() => switchSection('dashboard'))
                   <IconCurrencyDollar :size="19" class="text-violet-500" />
                 </div>
                 <div>
-                  <div class="font-display text-lg font-semibold text-gray-900 leading-none mt-0.5">{{ fmtCOP(stats.revenue) }}</div>
-                  <div class="text-xs text-gray-400 mt-1.5">Ingresos activos</div>
+                  <div class="font-display text-lg font-semibold text-gray-900 leading-none mt-0.5">{{ fmtCOP(monthChart.total) }}</div>
+                  <div class="text-xs text-gray-400 mt-1.5">Ingresos del mes</div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Revenue chart -->
+            <div class="card p-6">
+              <div class="flex items-start justify-between gap-4 flex-wrap">
+                <div>
+                  <h3 class="font-display text-lg font-medium text-gray-900">Ingresos del mes</h3>
+                  <p class="text-xs text-gray-400 mt-0.5">{{ monthLabel }}</p>
+                </div>
+                <div class="text-right">
+                  <div class="font-display text-2xl font-semibold text-gray-900">{{ fmtCOP(monthChart.total) }}</div>
+                  <div class="text-xs text-gray-400">Total del mes</div>
+                </div>
+              </div>
+
+              <svg viewBox="0 0 720 180" class="w-full h-40 mt-5" preserveAspectRatio="none">
+                <defs>
+                  <linearGradient id="revenueGradient" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stop-color="#9AE4D3" stop-opacity="0.45" />
+                    <stop offset="100%" stop-color="#9AE4D3" stop-opacity="0" />
+                  </linearGradient>
+                </defs>
+                <path :d="chartGeometry.areaPath" fill="url(#revenueGradient)" />
+                <path :d="chartGeometry.linePath" fill="none" stroke="#5A7B74" stroke-width="2.5"
+                      stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+
+              <div class="flex items-center justify-between text-xs text-gray-300 mt-1 px-0.5">
+                <span>Día {{ monthChart.days[0]?.day }}</span>
+                <span>Día {{ monthChart.days[monthChart.days.length - 1]?.day }}</span>
+              </div>
+
+              <div class="grid grid-cols-2 gap-3 mt-5">
+                <div class="flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl bg-amber-50 border border-amber-100">
+                  <span class="w-2.5 h-2.5 rounded-full bg-amber-400 flex-shrink-0" />
+                  <div>
+                    <div class="text-sm font-semibold text-amber-700">{{ fmtCOP(monthChart.totalWompi) }}</div>
+                    <div class="text-[11px] text-amber-600/70">Wompi</div>
+                  </div>
+                </div>
+                <div class="flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl bg-blue-50 border border-blue-100">
+                  <span class="w-2.5 h-2.5 rounded-full bg-blue-400 flex-shrink-0" />
+                  <div>
+                    <div class="text-sm font-semibold text-blue-700">{{ fmtCOP(monthChart.totalPaypal) }}</div>
+                    <div class="text-[11px] text-blue-600/70">PayPal</div>
+                  </div>
                 </div>
               </div>
             </div>
