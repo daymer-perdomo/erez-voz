@@ -19,8 +19,8 @@ const props = withDefaults(defineProps<{
 })
 
 const retryBtnClass = computed(() => props.accent === 'warm'
-  ? 'w-full justify-center inline-flex items-center gap-2 bg-brand-wine text-white font-semibold px-6 py-3 rounded-full hover:bg-brand-coffee transition-all duration-200 active:scale-95'
-  : 'btn-primary w-full justify-center')
+  ? 'w-full justify-center inline-flex items-center gap-2 bg-brand-wine text-white font-medium text-sm px-5 py-2.5 rounded-full hover:bg-brand-coffee transition-all duration-200 active:scale-95'
+  : 'btn-primary px-5 py-2.5 text-sm font-medium w-full justify-center')
 
 const emit = defineEmits<{
   createOrder: [installmentPlan: number, resolve: (orderId: string) => void, reject: (err: unknown) => void]
@@ -129,7 +129,7 @@ onUnmounted(() => {
       <template v-if="status === 'error'">
         <p v-if="error" class="text-center text-xs text-red-500">{{ error }}</p>
         <button :class="retryBtnClass" @click="emit('retry')">
-          <IconLock :size="15" /> Reintentar pago
+          <IconLock :size="13" /> Reintentar pago
         </button>
       </template>
       <p v-if="status === 'idle'" class="text-center text-xs text-gray-400">
@@ -154,8 +154,8 @@ onUnmounted(() => {
       <div class="flex items-center gap-2 text-sm font-medium text-red-500">
         <IconX :size="16" /> El pago no fue aprobado.
       </div>
-      <button class="btn-primary w-full justify-center" @click="emit('retry')">
-        <IconLock :size="15" /> Intentar de nuevo
+      <button class="btn-primary px-5 py-2.5 text-sm font-medium w-full justify-center" @click="emit('retry')">
+        <IconLock :size="13" /> Intentar de nuevo
       </button>
     </div>
   </div>

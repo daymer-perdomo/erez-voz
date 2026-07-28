@@ -105,11 +105,11 @@ const focusRing = computed(() => props.accent === 'warm' ? 'focus:border-brand-w
 const linkAccent = computed(() => props.accent === 'warm' ? 'text-brand-coffee' : 'text-brand-teal')
 const checkboxAccent = computed(() => props.accent === 'warm' ? 'accent-brand-wine' : 'accent-brand-teal')
 const submitBtnClass = computed(() => props.accent === 'warm'
-  ? 'w-full justify-center mt-2 disabled:opacity-40 inline-flex items-center gap-2 bg-brand-wine text-white font-semibold px-6 py-3 rounded-full hover:bg-brand-coffee transition-all duration-200 active:scale-95'
-  : 'btn-primary w-full justify-center mt-2 disabled:opacity-40')
+  ? 'w-full justify-center mt-2 disabled:opacity-40 inline-flex items-center gap-2 bg-brand-wine text-white font-medium text-sm px-5 py-2.5 rounded-full hover:bg-brand-coffee transition-all duration-200 active:scale-95'
+  : 'btn-primary px-5 py-2.5 text-sm font-medium w-full justify-center mt-2 disabled:opacity-40')
 const retryBtnClass = computed(() => props.accent === 'warm'
-  ? 'w-full justify-center inline-flex items-center gap-2 bg-brand-wine text-white font-semibold px-6 py-3 rounded-full hover:bg-brand-coffee transition-all duration-200 active:scale-95'
-  : 'btn-primary w-full justify-center')
+  ? 'w-full justify-center inline-flex items-center gap-2 bg-brand-wine text-white font-medium text-sm px-5 py-2.5 rounded-full hover:bg-brand-coffee transition-all duration-200 active:scale-95'
+  : 'btn-primary px-5 py-2.5 text-sm font-medium w-full justify-center')
 </script>
 
 <template>
@@ -184,7 +184,7 @@ const retryBtnClass = computed(() => props.accent === 'warm'
       </div>
 
       <button type="submit" :disabled="!isValid" :class="submitBtnClass">
-        <IconLock :size="15" />
+        <IconLock :size="13" />
         Pagar ${{ Math.round(amount / form.installmentPlan).toLocaleString('es-CO') }} {{ currency }}
         {{ form.installmentPlan > 1 ? '(cuota 1)' : '' }}
       </button>

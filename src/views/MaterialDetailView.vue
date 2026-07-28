@@ -51,14 +51,14 @@ async function downloadFull() {
         <IconArrowLeft :size="16" /> Volver a la tienda
       </RouterLink>
 
-      <div v-if="material" class="card p-8">
-        <div class="flex items-start justify-between gap-4 mb-6">
-          <div>
+      <div v-if="material" class="card p-6 sm:p-8 overflow-hidden">
+        <div class="flex flex-wrap items-start justify-between gap-4 mb-6">
+          <div class="min-w-0">
             <span class="text-xs font-semibold uppercase tracking-wider text-brand-coffee
                          bg-brand-cream px-2.5 py-0.5 rounded-full inline-flex items-center gap-1">
               <IconFileTypePdf :size="12" /> PDF
             </span>
-            <h1 class="font-display font-light text-3xl text-gray-900 mt-3">{{ material.title }}</h1>
+            <h1 class="font-display font-light text-2xl sm:text-3xl text-gray-900 mt-3 break-words">{{ material.title }}</h1>
           </div>
           <div class="text-right flex-shrink-0">
             <div class="font-display text-3xl font-light text-gray-900">${{ material.price }}</div>
@@ -85,7 +85,7 @@ async function downloadFull() {
           </div>
           <iframe v-if="material.preview_url"
                   :src="material.preview_url"
-                  class="w-full h-[520px] rounded-xl border border-gray-100 bg-gray-50" />
+                  class="w-full h-[60vh] min-h-[360px] max-h-[650px] rounded-xl border border-gray-100 bg-gray-50" />
           <div v-else class="w-full h-64 rounded-xl border border-dashed border-brand-salmon-soft bg-white/50
                               flex items-center justify-center text-sm text-stone-400 text-center px-6">
             La vista previa aún no está disponible para este material.
@@ -108,11 +108,15 @@ async function downloadFull() {
           </button>
           <p v-if="downloadError" class="text-xs text-red-500 text-center">{{ downloadError }}</p>
         </div>
-        <RouterLink v-else :to="`/tienda/${material.id}/checkout`">
-          <button class="inline-flex items-center justify-center gap-2 bg-brand-wine text-white
-                         font-semibold px-6 py-3 rounded-full transition-all duration-200
-                         hover:bg-brand-coffee active:scale-95 w-full">
-            <IconLock :size="15" /> Comprar y descargar — ${{ material.price }} {{ material.currency }}
+        <RouterLink v-else :to="`/tienda/${material.id}/checkout`" class="flex sm:justify-end">
+          <button class="inline-flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-2
+                         bg-brand-wine text-white font-medium text-sm px-5 py-2.5 rounded-full
+                         transition-all duration-200 hover:bg-brand-coffee active:scale-95 w-full sm:w-auto">
+            <span class="inline-flex items-center gap-2">
+              <IconLock :size="15" class="flex-shrink-0" /> Comprar y descargar
+            </span>
+            <span class="hidden sm:inline">—</span>
+            <span class="text-xs sm:text-sm opacity-90 sm:opacity-100">${{ material.price }} {{ material.currency }}</span>
           </button>
         </RouterLink>
       </div>

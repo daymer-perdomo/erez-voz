@@ -117,16 +117,16 @@ function onPaypalCreateOrder(installmentPlan: number, resolve: (orderId: string)
         <p class="text-sm text-gray-400 mb-7">Acceso inmediato al curso al completar el pago.</p>
 
         <div class="bg-gray-50 rounded-xl p-4 mb-7">
-          <div class="flex justify-between items-center">
-            <div>
+          <div class="flex flex-col gap-2 sm:flex-row sm:justify-between sm:items-center">
+            <div class="min-w-0">
               <span class="text-[10px] font-semibold uppercase tracking-wider text-brand-teal
                           bg-emerald-50 px-2 py-0.5 rounded-full">
                 {{ levelLabel[course.level] ?? course.level }}
               </span>
-              <div class="text-sm font-medium text-gray-800 mt-1.5">{{ course.title }}</div>
+              <div class="text-sm font-medium text-gray-800 mt-1.5 break-words">{{ course.title }}</div>
               <div class="text-xs text-gray-400 mt-0.5">{{ courseDurationLabel }}</div>
             </div>
-            <div class="font-display text-2xl font-light text-gray-900">${{ course.price.toLocaleString('es-CO') }}</div>
+            <div class="font-display text-2xl font-light text-gray-900 sm:flex-shrink-0">${{ course.price.toLocaleString('es-CO') }}</div>
           </div>
           <p v-if="course.description" class="text-xs text-gray-500 leading-relaxed font-light mt-3 pt-3 border-t border-gray-100">
             {{ course.description }}
@@ -157,16 +157,16 @@ function onPaypalCreateOrder(installmentPlan: number, resolve: (orderId: string)
           </p>
 
           <div class="bg-gray-50 rounded-xl p-4 mb-7">
-            <div class="flex justify-between items-center">
-              <div>
+            <div class="flex flex-col gap-2 sm:flex-row sm:justify-between sm:items-center">
+              <div class="min-w-0">
                 <span class="text-[10px] font-semibold uppercase tracking-wider text-brand-teal
                             bg-emerald-50 px-2 py-0.5 rounded-full">
                   {{ levelLabel[course.level] ?? course.level }}
                 </span>
-                <div class="text-sm font-medium text-gray-800 mt-1.5">{{ course.title }}</div>
+                <div class="text-sm font-medium text-gray-800 mt-1.5 break-words">{{ course.title }}</div>
                 <div class="text-xs text-gray-400 mt-0.5">{{ courseDurationLabel }}</div>
               </div>
-              <div class="font-display text-2xl font-light text-gray-900">{{ displayedPrice }}</div>
+              <div class="font-display text-2xl font-light text-gray-900 sm:flex-shrink-0">{{ displayedPrice }}</div>
             </div>
             <p v-if="course.description" class="text-xs text-gray-500 leading-relaxed font-light mt-3 pt-3 border-t border-gray-100">
               {{ course.description }}

@@ -225,7 +225,7 @@ onUnmounted(() => {
 
     <!-- ── CLASE PERSONALIZADA ───────────────────────────────────────────── -->
     <section id="clase-personalizada"
-             class="relative py-32 px-6 overflow-hidden bg-gradient-to-b from-gray-50 via-brand-salmon-soft/25 to-gray-50"
+             class="relative py-16 md:py-32 px-6 overflow-hidden bg-gradient-to-b from-gray-50 via-brand-salmon-soft/25 to-gray-50"
              v-if="personalizedLoading || instructors.length > 0">
 
       <!-- decorative blurred blobs -->
@@ -242,7 +242,7 @@ onUnmounted(() => {
 
       <div v-else class="relative max-w-6xl mx-auto">
 
-        <div class="max-w-xl mx-auto text-center mb-14">
+        <div class="max-w-xl mx-auto text-center mb-10 sm:mb-14">
           <AppLogo :height="26" class="mx-auto mb-6" />
           <div class="flex items-center gap-2 text-xs font-medium tracking-[2px] uppercase
                       text-brand-coffee justify-center mb-3">
@@ -259,14 +259,14 @@ onUnmounted(() => {
         </div>
 
         <!-- Who card -->
-        <div class="relative max-w-3xl mx-auto mb-14 px-2">
+        <div class="relative max-w-3xl mx-auto mb-10 sm:mb-14 px-2">
           <div class="absolute -top-4 right-4 rotate-6 bg-brand-wine text-brand-cream font-display
                       font-semibold italic text-xs text-center leading-tight px-4 py-2 rounded-tl
                       rounded-tr-2xl rounded-bl-2xl rounded-br shadow-lg z-10">
             Aquí no hay<br>clases sueltas
           </div>
-          <div class="flex items-center gap-5 bg-gradient-to-br from-white to-brand-salmon-soft/50
-                      border border-brand-salmon/30 rounded-2xl shadow-card p-6">
+<div class="flex flex-col sm:flex-row items-center gap-5 bg-gradient-to-br from-white to-brand-salmon-soft/50
+                       border border-brand-salmon/30 rounded-2xl shadow-card p-6 text-center sm:text-left">
             <div class="relative w-16 h-16 flex-none">
               <canvas ref="sonarCanvas" class="absolute pointer-events-none" style="inset:-32px; width:calc(100% + 64px); height:calc(100% + 64px);"></canvas>
               <img v-if="instructors[0]?.photo_url" :src="instructors[0].photo_url" :alt="instructors[0].full_name"
@@ -288,17 +288,16 @@ onUnmounted(() => {
         </div>
 
         <!-- Animated voice wave divider -->
-        <div class="relative max-w-3xl mx-auto mb-14 px-6">
-          <div class="absolute inset-0 m-auto w-40 h-16 bg-brand-salmon/30 blur-2xl pointer-events-none" aria-hidden="true"></div>
+        <div class="relative max-w-3xl mx-auto mb-10 sm:mb-14 px-6">
           <canvas ref="claseWaveCanvas" class="relative w-full h-16 block"></canvas>
         </div>
 
         <!-- Steps -->
         <div class="relative max-w-3xl mx-auto flex flex-col mb-16">
           <div v-for="(step, i) in claseSteps" :key="step.title"
-               class="grid grid-cols-[68px_1fr] gap-5 py-7"
+               class="grid grid-cols-[48px_1fr] sm:grid-cols-[68px_1fr] gap-5 py-7"
                :class="i > 0 ? 'border-t border-brand-salmon/25' : ''">
-            <div class="sticker-num" :data-text="String(i + 1).padStart(2, '0')"
+            <div class="sticker-num text-[2rem] sm:text-[2.75rem]" :data-text="String(i + 1).padStart(2, '0')"
                  :style="{ transform: `rotate(${i % 2 === 0 ? -5 : 5}deg)` }">
               {{ String(i + 1).padStart(2, '0') }}
             </div>
@@ -381,15 +380,21 @@ onUnmounted(() => {
    con una copia sólida detrás desplazada para simular la sombra en capas del portafolio. */
 .sticker-num {
   position: relative;
-  width: 56px;
+  width: 48px;
   flex: none;
   font-family: 'Fraunces', Georgia, serif;
   font-weight: 900;
-  font-size: 2.75rem;
+  font-size: 2rem;
   line-height: 1;
   color: #fff;
   -webkit-text-stroke: 3px #1a1210;
   paint-order: stroke fill;
+}
+@media (min-width: 640px) {
+  .sticker-num {
+    width: 56px;
+    font-size: 2.75rem;
+  }
 }
 .sticker-num::before {
   content: attr(data-text);

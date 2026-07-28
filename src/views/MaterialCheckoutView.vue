@@ -74,15 +74,15 @@ function onPaypalCreateOrder(_installmentPlan: number, resolve: (orderId: string
         <p class="text-sm text-gray-400 mb-7">Descarga inmediata del material completo al completar el pago.</p>
 
         <div class="bg-brand-cream rounded-xl p-4 mb-7">
-          <div class="flex justify-between items-center">
-            <div>
-              <div class="text-sm font-medium text-gray-800">{{ material.title }}</div>
+          <div class="flex flex-col gap-2 sm:flex-row sm:justify-between sm:items-center">
+            <div class="min-w-0">
+              <div class="text-sm font-medium text-gray-800 break-words">{{ material.title }}</div>
               <div class="text-xs text-gray-400 mt-0.5">
                 Compra única · descarga permanente
                 <template v-if="material.page_count"> · {{ material.page_count }} páginas</template>
               </div>
             </div>
-            <div class="font-display text-2xl font-light text-gray-900">
+            <div class="font-display text-2xl font-light text-gray-900 sm:flex-shrink-0">
               {{ displayedPrice }}
             </div>
           </div>
