@@ -297,7 +297,7 @@ const courseSkeletonCount = computed(() => {
       <!-- Cards grid -->
       <div class="grid gap-8"
            :class="instructors.length === 1
-             ? 'grid-cols-1 max-w-sm mx-auto'
+             ? 'grid-cols-1 max-w-lg mx-auto'
              : instructors.length === 2
                ? 'sm:grid-cols-2 max-w-2xl mx-auto'
                : 'sm:grid-cols-2 lg:grid-cols-3'">
@@ -333,7 +333,7 @@ const courseSkeletonCount = computed(() => {
             {{ inst.specialty }}
           </span>
           <p v-if="inst.bio"
-             class="text-sm text-gray-500 leading-relaxed mb-5 max-w-xs line-clamp-3">
+             class="text-sm text-gray-500 leading-relaxed mb-5 max-w-md">
             {{ inst.bio }}
           </p>
 

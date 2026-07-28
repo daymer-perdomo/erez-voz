@@ -2537,9 +2537,12 @@ onMounted(() => switchSection('dashboard'))
 
                   <label class="flex flex-col gap-1.5 md:col-span-2">
                     <span class="text-xs font-medium text-gray-600">Biografía</span>
-                    <textarea v-model="instructorForm.bio" rows="3"
+                    <textarea v-model="instructorForm.bio" rows="3" maxlength="300"
                               placeholder="Descripción breve de la instructora..."
                               class="border border-gray-200 rounded-xl px-3 py-2.5 text-sm outline-none focus:border-brand-mint resize-none"></textarea>
+                    <span class="text-xs text-gray-400 self-end">
+                      {{ 300 - (instructorForm.bio?.length ?? 0) }} caracteres restantes
+                    </span>
                   </label>
 
                   <label class="flex flex-col gap-1.5">
