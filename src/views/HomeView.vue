@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { computed, onMounted } from 'vue'
 import { RouterLink } from 'vue-router'
 import {
   IconWaveSine, IconMusic, IconPlayerPlay, IconArrowRight,
@@ -8,27 +8,16 @@ import {
 } from '@tabler/icons-vue'
 import CourseCard from '@/components/ui/CourseCard.vue'
 import { useCoursesStore } from '@/stores/courses'
+import { useInstructorsStore } from '@/stores/instructors'
 import { homeContent as c } from '@/content/home'
-import { supabase } from '@/lib/supabase'
 
 const store = useCoursesStore()
+const instructorsStore = useInstructorsStore()
+const instructors = computed(() => instructorsStore.instructors)
 
-type Instructor = {
-  id: string; full_name: string; bio: string | null; specialty: string | null
-  photo_url: string | null; instagram_url: string | null; youtube_url: string | null
-}
-const instructors = ref<Instructor[]>([])
-
-onMounted(async () => {
+onMounted(() => {
   store.fetchCourses()
-  if (supabase) {
-    const { data } = await (supabase as any)
-      .from('instructors')
-      .select('id, full_name, bio, specialty, photo_url, instagram_url, youtube_url')
-      .eq('is_active', true)
-      .order('display_order')
-    instructors.value = (data ?? []) as unknown as Instructor[]
-  }
+  if (instructorsStore.instructors.length === 0) instructorsStore.fetchInstructors()
 })
 
 const courseSkeletonCount = computed(() => {
