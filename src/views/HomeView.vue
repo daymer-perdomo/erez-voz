@@ -159,7 +159,7 @@ const courseSkeletonCount = computed(() => {
   </section>
 
   <!-- ── EN ERES ────────────────────────────────────────────────────────── -->
-  <section class="py-24 px-6 bg-white">
+  <section class="py-24 px-6 bg-gray-50">
     <div class="max-w-6xl mx-auto flex flex-col lg:flex-row items-center gap-16">
 
       <div class="w-full lg:max-w-[460px] flex-shrink-0">
@@ -240,9 +240,15 @@ const courseSkeletonCount = computed(() => {
   </section>
 
   <!-- ── TÉCNICAS Y ENFOQUES ───────────────────────────────────────────── -->
-  <section id="tecnicas" class="py-20 px-6 bg-white">
-    <div class="max-w-6xl mx-auto">
-      <div class="text-center mb-12">
+  <section id="tecnicas" class="relative py-24 px-6 overflow-hidden bg-gradient-to-b from-emerald-50/60 via-white to-white">
+    <!-- decorative blurred blobs -->
+    <div class="absolute w-[360px] h-[360px] rounded-full bg-brand-mint/20 blur-[110px]
+                -top-24 -left-20 pointer-events-none" aria-hidden="true" />
+    <div class="absolute w-[300px] h-[300px] rounded-full bg-brand-teal/15 blur-[100px]
+                bottom-0 -right-16 pointer-events-none" aria-hidden="true" />
+
+    <div class="relative max-w-6xl mx-auto">
+      <div class="text-center mb-16">
         <div class="flex items-center gap-2 text-xs font-medium tracking-[2px] uppercase text-brand-mint justify-center mb-3">
           <IconMusic :size="14" />
           {{ c.techniques.eyebrow }}
@@ -250,18 +256,46 @@ const courseSkeletonCount = computed(() => {
         <h2 class="font-display font-light text-[clamp(2rem,4vw,2.8rem)] text-gray-900 leading-snug">
           {{ c.techniques.title }} <em class="text-brand-teal">{{ c.techniques.titleHighlight }}</em>
         </h2>
+        <p class="text-gray-400 text-sm mt-3 max-w-lg mx-auto leading-relaxed">
+          {{ c.techniques.intro }}
+        </p>
       </div>
 
-      <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
-        <div v-for="(t, i) in c.techniques.items" :key="i"
-             class="glass-panel rounded-2xl p-5 flex flex-col gap-3 hover:border-brand-mint/50 hover:shadow-md transition-all duration-200 group">
-          <div class="w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0
-                      bg-gradient-to-br from-brand-mint/15 to-brand-teal/15
-                      group-hover:from-brand-mint/30 group-hover:to-brand-teal/25 transition-all">
-            <component :is="t.icon" :size="19" class="text-brand-teal" />
+      <div class="flex flex-col gap-14">
+        <div v-for="(group, gi) in c.techniques.groups" :key="group.name">
+
+          <!-- Group header -->
+          <div class="flex items-center gap-4 mb-6">
+            <span class="font-display text-3xl font-light text-brand-teal select-none flex-shrink-0">
+              {{ String(gi + 1).padStart(2, '0') }}
+            </span>
+            <div class="min-w-0">
+              <h3 class="font-display text-xl font-medium text-gray-900">{{ group.name }}</h3>
+              <p class="text-sm text-gray-500 mt-0.5">{{ group.desc }}</p>
+            </div>
+            <span class="hidden sm:block flex-1 h-px bg-brand-mint/20" aria-hidden="true" />
           </div>
-          <p class="text-sm font-medium text-gray-800 leading-snug">{{ t.title }}</p>
-          <span class="text-[10px] text-gray-300 font-mono">{{ String(i + 1).padStart(2, '0') }}</span>
+
+          <!-- Items grid -->
+          <div class="grid grid-cols-2 sm:grid-cols-3 gap-4">
+            <div v-for="t in group.items" :key="t.n"
+                 class="relative overflow-hidden rounded-2xl border border-brand-mint/15
+                        bg-gradient-to-br from-white to-emerald-50/50 p-5
+                        shadow-sm hover:shadow-lg hover:-translate-y-0.5 hover:border-brand-mint/50
+                        transition-all duration-200 group">
+              <!-- Top accent, grows in on hover -->
+              <span class="absolute inset-x-0 top-0 h-[3px] bg-gradient-to-r from-brand-mint to-brand-teal
+                           scale-x-0 group-hover:scale-x-100 origin-left transition-transform duration-300"
+                    aria-hidden="true" />
+
+              <div class="w-11 h-11 rounded-xl flex items-center justify-center flex-shrink-0 mb-4
+                          bg-gradient-to-br from-brand-mint to-brand-teal
+                          shadow-sm group-hover:shadow-md transition-shadow duration-200">
+                <component :is="t.icon" :size="20" class="text-white" />
+              </div>
+              <p class="text-sm font-medium text-gray-800 leading-snug">{{ t.title }}</p>
+            </div>
+          </div>
         </div>
       </div>
     </div>
