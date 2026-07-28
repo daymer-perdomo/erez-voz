@@ -18,6 +18,7 @@ type Instructor = {
   id: string; full_name: string; photo_url: string | null
 }
 const instructors = ref<Instructor[]>([])
+const personalizedLoading = ref(true)
 
 type ClaseTier = Database['public']['Tables']['custom_class_tiers']['Row']
 const claseTiers = ref<ClaseTier[]>([])
@@ -102,6 +103,53 @@ function drawClaseWave() {
   frame()
 }
 
+const sonarCanvas = ref<HTMLCanvasElement | null>(null)
+let sonarRAF = 0
+let sonarResize: (() => void) | null = null
+
+function drawSonar() {
+  const canvas = sonarCanvas.value
+  const ctx = canvas?.getContext('2d')
+  if (!canvas || !ctx) return
+
+  const dpr = window.devicePixelRatio || 1
+  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+
+  function size() {
+    const w = canvas!.clientWidth, h = canvas!.clientHeight
+    canvas!.width = w * dpr
+    canvas!.height = h * dpr
+    ctx!.setTransform(dpr, 0, 0, dpr, 0, 0)
+  }
+  size()
+  sonarResize = size
+  window.addEventListener('resize', size)
+
+  const progress = [0, 0.34, 0.67]
+
+  function frame() {
+    const w = canvas!.clientWidth, h = canvas!.clientHeight
+    const cx = w / 2, cy = h / 2, maxR = Math.min(w, h) / 2
+    ctx!.clearRect(0, 0, w, h)
+    for (let i = 0; i < progress.length; i++) {
+      const p = progress[i]
+      ctx!.beginPath()
+      ctx!.arc(cx, cy, maxR * p, 0, Math.PI * 2)
+      ctx!.strokeStyle = `rgba(203,162,153,${(1 - p) * 0.6})`
+      ctx!.lineWidth = 1.4
+      ctx!.stroke()
+    }
+    if (!reduceMotion) {
+      for (let i = 0; i < progress.length; i++) {
+        progress[i] += 0.0035
+        if (progress[i] > 1) progress[i] = 0
+      }
+      sonarRAF = requestAnimationFrame(frame)
+    }
+  }
+  frame()
+}
+
 onMounted(async () => {
   store.fetchCourses()
   siteSettings.fetchSettings()
@@ -120,13 +168,17 @@ onMounted(async () => {
       .order('display_order')
     claseTiers.value = (tiersData ?? []) as ClaseTier[]
   }
+  personalizedLoading.value = false
   await nextTick()
   drawClaseWave()
+  drawSonar()
 })
 
 onUnmounted(() => {
   cancelAnimationFrame(claseWaveRAF)
   if (claseWaveResize) window.removeEventListener('resize', claseWaveResize)
+  cancelAnimationFrame(sonarRAF)
+  if (sonarResize) window.removeEventListener('resize', sonarResize)
 })
 </script>
 
@@ -174,7 +226,7 @@ onUnmounted(() => {
     <!-- ── CLASE PERSONALIZADA ───────────────────────────────────────────── -->
     <section id="clase-personalizada"
              class="relative py-32 px-6 overflow-hidden bg-gradient-to-b from-gray-50 via-brand-salmon-soft/25 to-gray-50"
-             v-if="instructors.length > 0">
+             v-if="personalizedLoading || instructors.length > 0">
 
       <!-- decorative blurred blobs -->
       <div class="absolute w-[420px] h-[420px] rounded-full bg-brand-salmon/25 blur-[100px]
@@ -182,7 +234,13 @@ onUnmounted(() => {
       <div class="absolute w-[380px] h-[380px] rounded-full bg-brand-wine/15 blur-[110px]
                   bottom-0 -right-20 pointer-events-none" aria-hidden="true"></div>
 
-      <div class="relative max-w-6xl mx-auto">
+      <!-- Loading state: evita el salto de layout mientras cargan instructoras y planes -->
+      <div v-if="personalizedLoading" class="relative max-w-xl mx-auto flex flex-col items-center gap-4 py-24 text-center">
+        <div class="w-10 h-10 rounded-full border-2 border-brand-wine border-t-transparent animate-spin"></div>
+        <p class="text-sm text-gray-400">Cargando tu clase personalizada...</p>
+      </div>
+
+      <div v-else class="relative max-w-6xl mx-auto">
 
         <div class="max-w-xl mx-auto text-center mb-14">
           <AppLogo :height="26" class="mx-auto mb-6" />
@@ -209,10 +267,13 @@ onUnmounted(() => {
           </div>
           <div class="flex items-center gap-5 bg-gradient-to-br from-white to-brand-salmon-soft/50
                       border border-brand-salmon/30 rounded-2xl shadow-card p-6">
-            <img v-if="instructors[0]?.photo_url" :src="instructors[0].photo_url" :alt="instructors[0].full_name"
-                 class="w-16 h-16 rounded-full object-cover flex-none border-4 border-white shadow" />
-            <div v-else class="w-16 h-16 rounded-full bg-brand-salmon-soft flex items-center justify-center flex-none">
-              <IconUser :size="24" class="text-brand-wine/50" />
+            <div class="relative w-16 h-16 flex-none">
+              <canvas ref="sonarCanvas" class="absolute pointer-events-none" style="inset:-32px; width:calc(100% + 64px); height:calc(100% + 64px);"></canvas>
+              <img v-if="instructors[0]?.photo_url" :src="instructors[0].photo_url" :alt="instructors[0].full_name"
+                   class="relative w-16 h-16 rounded-full object-cover border-4 border-white shadow" />
+              <div v-else class="relative w-16 h-16 rounded-full bg-brand-salmon-soft flex items-center justify-center">
+                <IconUser :size="24" class="text-brand-wine/50" />
+              </div>
             </div>
             <div>
               <p class="font-display text-base font-semibold text-gray-900">{{ instructors[0]?.full_name }}</p>
@@ -235,10 +296,10 @@ onUnmounted(() => {
         <!-- Steps -->
         <div class="relative max-w-3xl mx-auto flex flex-col mb-16">
           <div v-for="(step, i) in claseSteps" :key="step.title"
-               class="grid grid-cols-[52px_1fr] gap-5 py-7"
+               class="grid grid-cols-[68px_1fr] gap-5 py-7"
                :class="i > 0 ? 'border-t border-brand-salmon/25' : ''">
-            <div class="w-9 h-9 rounded-full bg-brand-wine text-brand-cream font-display text-sm
-                        font-semibold flex items-center justify-center">
+            <div class="sticker-num" :data-text="String(i + 1).padStart(2, '0')"
+                 :style="{ transform: `rotate(${i % 2 === 0 ? -5 : 5}deg)` }">
               {{ String(i + 1).padStart(2, '0') }}
             </div>
             <div>
@@ -314,3 +375,32 @@ onUnmounted(() => {
 
   </div>
 </template>
+
+<style scoped>
+/* Numeral estilo "sticker" dibujado a mano: relleno blanco + contorno negro grueso al frente,
+   con una copia sólida detrás desplazada para simular la sombra en capas del portafolio. */
+.sticker-num {
+  position: relative;
+  width: 56px;
+  flex: none;
+  font-family: 'Fraunces', Georgia, serif;
+  font-weight: 900;
+  font-size: 2.75rem;
+  line-height: 1;
+  color: #fff;
+  -webkit-text-stroke: 3px #1a1210;
+  paint-order: stroke fill;
+}
+.sticker-num::before {
+  content: attr(data-text);
+  position: absolute;
+  top: 5px;
+  left: 5px;
+  z-index: -1;
+  color: #1a1210;
+  -webkit-text-stroke: 0;
+}
+@supports not (-webkit-text-stroke: 1px black) {
+  .sticker-num { color: #1a1210; }
+}
+</style>

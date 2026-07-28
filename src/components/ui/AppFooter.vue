@@ -1,7 +1,10 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
-import { IconBrandWhatsapp, IconMail, IconArrowRight, IconLoader2 } from '@tabler/icons-vue'
+import {
+  IconBrandWhatsapp, IconMail, IconArrowRight, IconLoader2,
+  IconBrandInstagram, IconBrandYoutube,
+} from '@tabler/icons-vue'
 import AppLogo from '@/components/ui/AppLogo.vue'
 import { useSiteSettingsStore } from '@/stores/siteSettings'
 import { supabase } from '@/lib/supabase'
@@ -96,6 +99,19 @@ async function subscribe() {
             <IconMail :size="16" class="text-brand-mint" />
             {{ siteSettings.contactEmail }}
           </span>
+        </div>
+
+        <div v-if="siteSettings.instagramUrl || siteSettings.youtubeUrl" class="flex items-center gap-3 mt-4">
+          <a v-if="siteSettings.instagramUrl" :href="siteSettings.instagramUrl" target="_blank" rel="noopener"
+             class="w-8 h-8 rounded-full border border-gray-200 flex items-center justify-center
+                    text-gray-400 hover:text-pink-500 hover:border-pink-200 transition-colors">
+            <IconBrandInstagram :size="16" />
+          </a>
+          <a v-if="siteSettings.youtubeUrl" :href="siteSettings.youtubeUrl" target="_blank" rel="noopener"
+             class="w-8 h-8 rounded-full border border-gray-200 flex items-center justify-center
+                    text-gray-400 hover:text-red-500 hover:border-red-200 transition-colors">
+            <IconBrandYoutube :size="16" />
+          </a>
         </div>
       </div>
 

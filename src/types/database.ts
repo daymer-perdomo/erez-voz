@@ -755,20 +755,26 @@ export type Database = {
         Row: {
           contact_email: string
           id: string
+          instagram_url: string | null
           updated_at: string
           whatsapp_number: string
+          youtube_url: string | null
         }
         Insert: {
           contact_email?: string
           id?: string
+          instagram_url?: string | null
           updated_at?: string
           whatsapp_number?: string
+          youtube_url?: string | null
         }
         Update: {
           contact_email?: string
           id?: string
+          instagram_url?: string | null
           updated_at?: string
           whatsapp_number?: string
+          youtube_url?: string | null
         }
         Relationships: []
       }

@@ -1284,13 +1284,16 @@ async function deleteMaterial(id: string) {
 }
 
 // ── Configuración (contacto + páginas legales) ───────────────────────────
-type SiteSettingsRow = { id: string; whatsapp_number: string; contact_email: string }
+type SiteSettingsRow = {
+  id: string; whatsapp_number: string; contact_email: string
+  instagram_url: string | null; youtube_url: string | null
+}
 type LegalPage = { id: string; slug: string; title: string; content: string }
 
 const siteSettingsRow   = ref<SiteSettingsRow | null>(null)
 const settingsLoading   = ref(false)
 const savingSettings    = ref(false)
-const settingsForm      = ref({ whatsapp_number: '', contact_email: '' })
+const settingsForm      = ref({ whatsapp_number: '', contact_email: '', instagram_url: '', youtube_url: '' })
 
 const legalPages        = ref<LegalPage[]>([])
 const legalPagesLoading = ref(false)
@@ -1301,7 +1304,14 @@ async function loadSettings() {
   settingsLoading.value = true
   const { data } = await supabase.from('site_settings').select('*').limit(1).maybeSingle()
   siteSettingsRow.value = data
-  if (data) settingsForm.value = { whatsapp_number: data.whatsapp_number, contact_email: data.contact_email }
+  if (data) {
+    settingsForm.value = {
+      whatsapp_number: data.whatsapp_number,
+      contact_email:   data.contact_email,
+      instagram_url:   data.instagram_url ?? '',
+      youtube_url:     data.youtube_url ?? '',
+    }
+  }
   settingsLoading.value = false
 }
 
@@ -1311,6 +1321,8 @@ async function saveSettings() {
   await supabase.from('site_settings').update({
     whatsapp_number: settingsForm.value.whatsapp_number,
     contact_email:   settingsForm.value.contact_email,
+    instagram_url:   settingsForm.value.instagram_url || null,
+    youtube_url:     settingsForm.value.youtube_url || null,
     updated_at:      new Date().toISOString(),
   }).eq('id', siteSettingsRow.value.id)
   savingSettings.value = false
@@ -3025,6 +3037,20 @@ onMounted(() => switchSection('dashboard'))
                 <label class="flex flex-col gap-1.5">
                   <span class="text-xs font-medium text-gray-600">Correo de contacto</span>
                   <input v-model="settingsForm.contact_email" type="email" placeholder="contacto@eresvoz.co"
+                         class="border border-gray-200 rounded-xl px-3 py-2.5 text-sm outline-none focus:border-brand-mint" />
+                </label>
+                <label class="flex flex-col gap-1.5">
+                  <span class="text-xs font-medium text-gray-600 flex items-center gap-1.5">
+                    <IconBrandInstagram :size="13" class="text-pink-500" /> Instagram (opcional)
+                  </span>
+                  <input v-model="settingsForm.instagram_url" type="url" placeholder="https://instagram.com/..."
+                         class="border border-gray-200 rounded-xl px-3 py-2.5 text-sm outline-none focus:border-brand-mint" />
+                </label>
+                <label class="flex flex-col gap-1.5">
+                  <span class="text-xs font-medium text-gray-600 flex items-center gap-1.5">
+                    <IconBrandYoutube :size="13" class="text-red-500" /> YouTube (opcional)
+                  </span>
+                  <input v-model="settingsForm.youtube_url" type="url" placeholder="https://youtube.com/@..."
                          class="border border-gray-200 rounded-xl px-3 py-2.5 text-sm outline-none focus:border-brand-mint" />
                 </label>
                 <div class="md:col-span-2">
