@@ -2,6 +2,7 @@
 import { RouterView } from 'vue-router'
 import AppNavbar from '@/components/ui/AppNavbar.vue'
 import AppFooter from '@/components/ui/AppFooter.vue'
+import FloatingWhatsapp from '@/components/ui/FloatingWhatsapp.vue'
 import { useRoute } from 'vue-router'
 
 const route = useRoute()
@@ -16,4 +17,6 @@ const hideFooter = ['aula', 'auth', 'admin', 'classroom', 'session-room']
   <RouterView />
 
   <AppFooter v-if="!hideFooter.includes(String(route.name))" />
+
+  <FloatingWhatsapp />
 </template>
