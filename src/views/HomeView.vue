@@ -9,15 +9,19 @@ import {
 import CourseCard from '@/components/ui/CourseCard.vue'
 import { useCoursesStore } from '@/stores/courses'
 import { useInstructorsStore } from '@/stores/instructors'
+import { useTechniquesStore } from '@/stores/techniques'
+import { techniqueIcon } from '@/lib/techniqueIcons'
 import { homeContent as c } from '@/content/home'
 
 const store = useCoursesStore()
 const instructorsStore = useInstructorsStore()
+const techniquesStore = useTechniquesStore()
 const instructors = computed(() => instructorsStore.instructors)
 
 onMounted(() => {
   store.fetchCourses()
   if (instructorsStore.instructors.length === 0) instructorsStore.fetchInstructors()
+  if (techniquesStore.groups.length === 0) techniquesStore.fetchGroups()
 })
 
 const courseSkeletonCount = computed(() => {
@@ -251,7 +255,7 @@ const courseSkeletonCount = computed(() => {
       </div>
 
       <div class="flex flex-col gap-14">
-        <div v-for="(group, gi) in c.techniques.groups" :key="group.name">
+        <div v-for="(group, gi) in techniquesStore.groups" :key="group.id">
 
           <!-- Group header -->
           <div class="flex items-center gap-4 mb-6">
@@ -260,14 +264,14 @@ const courseSkeletonCount = computed(() => {
             </span>
             <div class="min-w-0">
               <h3 class="font-display text-xl font-medium text-gray-900">{{ group.name }}</h3>
-              <p class="text-sm text-gray-500 mt-0.5">{{ group.desc }}</p>
+              <p class="text-sm text-gray-500 mt-0.5">{{ group.description }}</p>
             </div>
             <span class="hidden sm:block flex-1 h-px bg-brand-mint/20" aria-hidden="true" />
           </div>
 
           <!-- Items grid -->
           <div class="grid grid-cols-2 sm:grid-cols-3 gap-4">
-            <div v-for="t in group.items" :key="t.n"
+            <div v-for="t in group.items" :key="t.id"
                  class="relative overflow-hidden rounded-2xl border border-brand-mint/15
                         bg-gradient-to-br from-white to-emerald-50/50 p-5
                         shadow-sm hover:shadow-lg hover:-translate-y-0.5 hover:border-brand-mint/50
@@ -280,7 +284,7 @@ const courseSkeletonCount = computed(() => {
               <div class="w-11 h-11 rounded-xl flex items-center justify-center flex-shrink-0 mb-4
                           bg-gradient-to-br from-brand-mint to-brand-teal
                           shadow-sm group-hover:shadow-md transition-shadow duration-200">
-                <component :is="t.icon" :size="20" class="text-white" />
+                <component :is="techniqueIcon(t.icon_name)" :size="20" class="text-white" />
               </div>
               <p class="text-sm font-medium text-gray-800 leading-snug">{{ t.title }}</p>
             </div>

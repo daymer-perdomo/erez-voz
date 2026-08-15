@@ -8,14 +8,17 @@ import CourseCard from '@/components/ui/CourseCard.vue'
 import AppLogo from '@/components/ui/AppLogo.vue'
 import { useCoursesStore } from '@/stores/courses'
 import { useSiteSettingsStore } from '@/stores/siteSettings'
+import { useCustomClassPageStore } from '@/stores/customClassPage'
 import { supabase } from '@/lib/supabase'
 import type { Database } from '@/types/database'
 
 const store = useCoursesStore()
 const siteSettings = useSiteSettingsStore()
+const customClassPage = useCustomClassPageStore()
 
 type Instructor = {
   id: string; full_name: string; photo_url: string | null
+  specialty: string | null; bio: string | null
 }
 const instructors = ref<Instructor[]>([])
 const personalizedLoading = ref(true)
@@ -37,23 +40,6 @@ const waSessionLink = computed(() => waLink('Hola Pahola! Quiero agendar una ses
 const displayPhone = computed(() =>
   siteSettings.whatsappNumber.replace(/^57/, '').replace(/(\d{3})(\d{3})(\d{4})/, '$1 $2 $3'),
 )
-
-const claseSteps = [
-  {
-    title: 'Cuéntame tu caso',
-    body: 'Me escribes por WhatsApp: qué usas de tu voz (cantas, hablas en público, das clases, presentas), qué te incomoda y qué te gustaría lograr.',
-    showWhatsapp: true,
-  },
-  {
-    title: 'Valoración y propuesta',
-    body: 'Hacemos una valoración vocal personalizada. De ahí sale un plan a tu medida — no un paquete genérico — con número de sesiones, ritmo y precio claro.',
-    topics: ['Valoración inicial', 'Construcción vocal', 'Ajuste de rango', 'Proyección vocal', 'Práctica y entrenamiento', 'Bases musicales y armonías'],
-  },
-  {
-    title: 'Agenda tu voz',
-    body: 'Definimos horarios que se acomoden a ti. Sesiones virtuales por Zoom; presenciales sujetas a disponibilidad por ciudad.',
-  },
-]
 
 function tierWaLink(tier: ClaseTier) {
   return waLink(`Hola Pahola! Me interesa ${tier.name} (${tier.sessions_count} sesiones) para mi clase personalizada.`)
@@ -153,10 +139,11 @@ function drawSonar() {
 onMounted(async () => {
   store.fetchCourses()
   siteSettings.fetchSettings()
+  customClassPage.fetchAll()
   if (supabase) {
     const { data } = await (supabase as any)
       .from('instructors')
-      .select('id, full_name, photo_url')
+      .select('id, full_name, photo_url, specialty, bio')
       .eq('is_active', true)
       .order('display_order')
     instructors.value = (data ?? []) as unknown as Instructor[]
@@ -247,23 +234,23 @@ onUnmounted(() => {
           <div class="flex items-center gap-2 text-xs font-medium tracking-[2px] uppercase
                       text-brand-coffee justify-center mb-3">
             <IconMessageCircle :size="14" />
-            Clase personalizada
+            {{ customClassPage.page?.eyebrow ?? 'Clase personalizada' }}
           </div>
           <h2 class="font-display font-light text-[clamp(2rem,4vw,2.8rem)] text-gray-900 leading-snug">
-            ¿Prefieres algo a la medida? <br><em class="text-brand-wine">Hablemos</em>
+            {{ customClassPage.page?.title ?? '¿Prefieres algo a la medida?' }}
+            <br><em class="text-brand-wine">{{ customClassPage.page?.title_highlight ?? 'Hablemos' }}</em>
           </h2>
           <p class="text-gray-500 text-sm mt-3 max-w-md mx-auto leading-relaxed">
-            Además del catálogo, puedes armar un proceso solo tuyo: primero te escucho, después
-            diseñamos el camino juntas, y solo entonces empieza el entrenamiento.
+            {{ customClassPage.page?.subtitle }}
           </p>
         </div>
 
         <!-- Who card -->
         <div class="relative max-w-3xl mx-auto mb-10 sm:mb-14 px-2">
-          <div class="absolute -top-4 right-4 rotate-6 bg-brand-wine text-brand-cream font-display
+          <div class="absolute -top-4 right-4 rotate-6 max-w-[130px] bg-brand-wine text-brand-cream font-display
                       font-semibold italic text-xs text-center leading-tight px-4 py-2 rounded-tl
                       rounded-tr-2xl rounded-bl-2xl rounded-br shadow-lg z-10">
-            Aquí no hay<br>clases sueltas
+            {{ customClassPage.page?.badge_text ?? 'Aquí no hay clases sueltas' }}
           </div>
 <div class="flex flex-col sm:flex-row items-center gap-5 bg-gradient-to-br from-white to-brand-salmon-soft/50
                        border border-brand-salmon/30 rounded-2xl shadow-card p-6 text-center sm:text-left">
@@ -277,11 +264,11 @@ onUnmounted(() => {
             </div>
             <div>
               <p class="font-display text-base font-semibold text-gray-900">{{ instructors[0]?.full_name }}</p>
-              <p class="text-[11px] font-semibold uppercase tracking-wide text-brand-wine mb-1.5">Fonoaudióloga · vocóloga</p>
-              <p class="text-sm text-gray-600 leading-relaxed">
-                Desde la fonoaudiología y la vocología, creo procesos personalizados donde tu voz se
-                fortalece, se libera y se cuida con intención. Hay procesos reales para entrenar,
-                restaurar o transformar tu voz.
+              <p v-if="instructors[0]?.specialty" class="text-[11px] font-semibold uppercase tracking-wide text-brand-wine mb-1.5">
+                {{ instructors[0].specialty }}
+              </p>
+              <p v-if="instructors[0]?.bio" class="text-sm text-gray-600 leading-relaxed">
+                {{ instructors[0].bio }}
               </p>
             </div>
           </div>
@@ -294,7 +281,7 @@ onUnmounted(() => {
 
         <!-- Steps -->
         <div class="relative max-w-3xl mx-auto flex flex-col mb-16">
-          <div v-for="(step, i) in claseSteps" :key="step.title"
+          <div v-for="(step, i) in customClassPage.steps" :key="step.id"
                class="grid grid-cols-[48px_1fr] sm:grid-cols-[68px_1fr] gap-5 py-7"
                :class="i > 0 ? 'border-t border-brand-salmon/25' : ''">
             <div class="sticker-num text-[2rem] sm:text-[2.75rem]" :data-text="String(i + 1).padStart(2, '0')"
@@ -304,12 +291,12 @@ onUnmounted(() => {
             <div>
               <h3 class="text-xl font-medium text-gray-900 mb-1.5">{{ step.title }}</h3>
               <p class="text-[14.5px] text-gray-600 leading-relaxed max-w-lg">{{ step.body }}</p>
-              <a v-if="step.showWhatsapp" :href="waGeneralLink" target="_blank" rel="noopener"
+              <a v-if="step.show_whatsapp" :href="waGeneralLink" target="_blank" rel="noopener"
                  class="inline-flex items-center gap-1.5 mt-2.5 text-xs font-semibold text-white
                         bg-brand-coffee hover:bg-brand-wine transition-colors px-3 py-1.5 rounded-full">
                 <IconBrandWhatsapp :size="13" /> por WhatsApp — {{ displayPhone }}
               </a>
-              <div v-if="step.topics" class="flex flex-wrap gap-2 mt-3.5">
+              <div v-if="step.topics && step.topics.length > 0" class="flex flex-wrap gap-2 mt-3.5">
                 <span v-for="topic in step.topics" :key="topic"
                       class="text-[11.5px] font-medium px-3 py-1 rounded-full bg-brand-salmon-soft/50
                              border border-brand-salmon/40 text-brand-wine">

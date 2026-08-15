@@ -102,6 +102,36 @@ export type Database = {
           },
         ]
       }
+      custom_class_page: {
+        Row: {
+          badge_text: string
+          eyebrow: string
+          id: string
+          subtitle: string
+          title: string
+          title_highlight: string
+          updated_at: string
+        }
+        Insert: {
+          badge_text?: string
+          eyebrow?: string
+          id?: string
+          subtitle?: string
+          title?: string
+          title_highlight?: string
+          updated_at?: string
+        }
+        Update: {
+          badge_text?: string
+          eyebrow?: string
+          id?: string
+          subtitle?: string
+          title?: string
+          title_highlight?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
       custom_class_schedules: {
         Row: {
           class_date: string
@@ -136,6 +166,36 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      custom_class_steps: {
+        Row: {
+          body: string
+          created_at: string
+          display_order: number
+          id: string
+          show_whatsapp: boolean
+          title: string
+          topics: string[] | null
+        }
+        Insert: {
+          body: string
+          created_at?: string
+          display_order?: number
+          id?: string
+          show_whatsapp?: boolean
+          title: string
+          topics?: string[] | null
+        }
+        Update: {
+          body?: string
+          created_at?: string
+          display_order?: number
+          id?: string
+          show_whatsapp?: boolean
+          title?: string
+          topics?: string[] | null
+        }
+        Relationships: []
       }
       custom_class_tiers: {
         Row: {
@@ -834,6 +894,68 @@ export type Database = {
             columns: ["user_id"]
             isOneToOne: false
             referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      technique_groups: {
+        Row: {
+          created_at: string
+          description: string | null
+          display_order: number
+          id: string
+          is_active: boolean
+          name: string
+        }
+        Insert: {
+          created_at?: string
+          description?: string | null
+          display_order?: number
+          id?: string
+          is_active?: boolean
+          name: string
+        }
+        Update: {
+          created_at?: string
+          description?: string | null
+          display_order?: number
+          id?: string
+          is_active?: boolean
+          name?: string
+        }
+        Relationships: []
+      }
+      technique_items: {
+        Row: {
+          created_at: string
+          display_order: number
+          group_id: string
+          icon_name: string
+          id: string
+          title: string
+        }
+        Insert: {
+          created_at?: string
+          display_order?: number
+          group_id: string
+          icon_name?: string
+          id?: string
+          title: string
+        }
+        Update: {
+          created_at?: string
+          display_order?: number
+          group_id?: string
+          icon_name?: string
+          id?: string
+          title?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "technique_items_group_id_fkey"
+            columns: ["group_id"]
+            isOneToOne: false
+            referencedRelation: "technique_groups"
             referencedColumns: ["id"]
           },
         ]

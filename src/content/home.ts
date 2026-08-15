@@ -1,8 +1,5 @@
 import {
   IconWaveSine, IconCalendarEvent, IconChartLine,
-  IconWind, IconMicrophone, IconMusic, IconActivity,
-  IconMessage, IconVolume, IconHeart, IconHeadphones,
-  IconClipboard, IconTarget,
 } from '@tabler/icons-vue'
 
 export const homeContent = {
@@ -58,38 +55,6 @@ export const homeContent = {
     title: 'Técnicas y',
     titleHighlight: 'enfoques',
     intro: 'Un método en tres etapas: primero el cuerpo, luego la técnica, y por último la interpretación.',
-    groups: [
-      {
-        name: 'Base y respiración',
-        desc: 'El punto de partida: controlar el aire y relajar el cuerpo como instrumento.',
-        items: [
-          { n: 1, icon: IconWind,       title: 'Respiración diafragmática' },
-          { n: 2, icon: IconActivity,   title: 'Relajación muscular' },
-          { n: 3, icon: IconMicrophone, title: 'Apoyo vocal' },
-        ],
-      },
-      {
-        name: 'Técnica vocal',
-        desc: 'Las herramientas para moldear, sostener y proyectar el sonido con control.',
-        items: [
-          { n: 4, icon: IconMusic,     title: 'Escalas y ejercicios de vocalización' },
-          { n: 5, icon: IconWaveSine,  title: 'Modulación de la resonancia' },
-          { n: 6, icon: IconChartLine, title: 'Control del vibrato' },
-          { n: 7, icon: IconVolume,    title: 'Proyección vocal' },
-          { n: 8, icon: IconClipboard, title: 'Registro vocal' },
-          { n: 9, icon: IconTarget,    title: 'Técnicas de proyección de la voz' },
-        ],
-      },
-      {
-        name: 'Interpretación y oído',
-        desc: 'Conectar la técnica con la emoción y un oído entrenado.',
-        items: [
-          { n: 10, icon: IconMessage,    title: 'Articulación y dicción' },
-          { n: 11, icon: IconHeart,      title: 'Interpretación emocional' },
-          { n: 12, icon: IconHeadphones, title: 'Entrenamiento auditivo' },
-        ],
-      },
-    ],
   },
 
   courses: {

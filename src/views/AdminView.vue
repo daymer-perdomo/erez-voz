@@ -11,7 +11,7 @@ import {
   IconBrandInstagram, IconBrandYoutube, IconGripVertical,
   IconMenu2, IconHome, IconShoppingBag, IconFileTypePdf,
   IconUpload, IconAlertTriangle, IconCoins,
-  IconMessageCircle, IconSettings, IconMail,
+  IconMessageCircle, IconSettings, IconMail, IconWaveSine, IconClipboard,
 } from '@tabler/icons-vue'
 import { useRouter } from 'vue-router'
 import { supabase } from '@/lib/supabase'
@@ -22,6 +22,7 @@ import { useMaterialPurchasesStore } from '@/stores/materialPurchases'
 import AppLogo from '@/components/ui/AppLogo.vue'
 import AdminScheduleEditor from '@/components/ui/AdminScheduleEditor.vue'
 import BaseSelect from '@/components/ui/BaseSelect.vue'
+import { TECHNIQUE_ICON_OPTIONS, techniqueIcon } from '@/lib/techniqueIcons'
 
 const auth              = useAuthStore()
 const subsStore         = useSubscriptionsStore()
@@ -101,6 +102,7 @@ const nav = [
   { id: 'courses',        label: 'Cursos',            icon: IconBooks },
   { id: 'groupclasses',   label: 'Clases Grupales',   icon: IconDoor },
   { id: 'instructors',    label: 'Instructoras',       icon: IconStar },
+  { id: 'techniques',     label: 'Técnicas y enfoques', icon: IconWaveSine },
   { id: 'materials',      label: 'Tienda',            icon: IconShoppingBag },
   { id: 'clasetiers',     label: 'Clase Personalizada', icon: IconMessageCircle },
   { id: 'settings',       label: 'Configuración',      icon: IconSettings },
@@ -1031,6 +1033,141 @@ async function deleteInstructor(id: string) {
   instructors.value = instructors.value.filter(i => i.id !== id)
 }
 
+// ── Técnicas y enfoques ──────────────────────────────────────────────────
+type TechniqueItemRow = {
+  id: string; group_id: string; icon_name: string; title: string; display_order: number
+}
+type TechniqueGroupRow = {
+  id: string; name: string; description: string | null
+  display_order: number; is_active: boolean; created_at: string
+  items: TechniqueItemRow[]
+}
+
+const techniqueGroups        = ref<TechniqueGroupRow[]>([])
+const techniqueGroupsLoading = ref(false)
+const showGroupForm          = ref(false)
+const isCreatingGroup        = ref(true)
+const savingGroup            = ref(false)
+const editingGroup           = ref<TechniqueGroupRow | null>(null)
+
+const groupForm = ref({ name: '', description: '', display_order: 0, is_active: true })
+
+type GroupItemSlot = { icon_name: string; title: string }
+const groupItemSlots = ref<GroupItemSlot[]>([])
+
+async function loadTechniqueGroups() {
+  if (!supabase) return
+  techniqueGroupsLoading.value = true
+  const { data } = await supabase
+    .from('technique_groups')
+    .select('*, items:technique_items(*)')
+    .order('display_order')
+    .order('display_order', { referencedTable: 'technique_items' })
+  techniqueGroups.value        = (data ?? []) as unknown as TechniqueGroupRow[]
+  techniqueGroupsLoading.value = false
+}
+
+function closeGroupForm() {
+  showGroupForm.value   = false
+  isCreatingGroup.value = true
+  editingGroup.value    = null
+  groupForm.value       = { name: '', description: '', display_order: 0, is_active: true }
+  groupItemSlots.value  = []
+}
+
+function startNewGroup() {
+  isCreatingGroup.value = true
+  editingGroup.value    = null
+  groupForm.value       = { name: '', description: '', display_order: 0, is_active: true }
+  groupItemSlots.value  = [{ icon_name: 'IconTarget', title: '' }]
+  showGroupForm.value   = true
+}
+
+function toggleNewGroupForm() {
+  if (showGroupForm.value && isCreatingGroup.value) closeGroupForm()
+  else startNewGroup()
+}
+
+function startEditGroup(group: TechniqueGroupRow) {
+  isCreatingGroup.value = false
+  editingGroup.value    = group
+  groupForm.value       = {
+    name:          group.name,
+    description:   group.description ?? '',
+    display_order: group.display_order,
+    is_active:     group.is_active,
+  }
+  groupItemSlots.value = group.items.map(i => ({ icon_name: i.icon_name, title: i.title }))
+  showGroupForm.value  = true
+}
+
+function addGroupItemSlot() {
+  groupItemSlots.value.push({ icon_name: 'IconTarget', title: '' })
+}
+
+function removeGroupItemSlot(index: number) {
+  groupItemSlots.value.splice(index, 1)
+}
+
+async function saveGroup() {
+  if (!supabase || !groupForm.value.name) return
+  savingGroup.value = true
+
+  const validItems = groupItemSlots.value.filter(i => i.title.trim())
+
+  let groupId = editingGroup.value?.id ?? null
+
+  if (isCreatingGroup.value) {
+    const { data, error } = await supabase.from('technique_groups').insert({
+      name:          groupForm.value.name,
+      description:   groupForm.value.description || null,
+      display_order: groupForm.value.display_order,
+      is_active:     groupForm.value.is_active,
+    }).select().single()
+    if (error || !data) { savingGroup.value = false; return }
+    groupId = data.id
+  } else if (editingGroup.value) {
+    groupId = editingGroup.value.id
+    await supabase.from('technique_groups').update({
+      name:          groupForm.value.name,
+      description:   groupForm.value.description || null,
+      display_order: groupForm.value.display_order,
+      is_active:     groupForm.value.is_active,
+    }).eq('id', groupId)
+  }
+
+  if (groupId) {
+    // Reemplazamos los items completos — más simple y seguro que reconciliar uno por uno.
+    await supabase.from('technique_items').delete().eq('group_id', groupId)
+    if (validItems.length > 0) {
+      await supabase.from('technique_items').insert(
+        validItems.map((item, idx) => ({
+          group_id:       groupId as string,
+          icon_name:      item.icon_name,
+          title:          item.title,
+          display_order:  idx,
+        })),
+      )
+    }
+  }
+
+  savingGroup.value = false
+  closeGroupForm()
+  await loadTechniqueGroups()
+}
+
+async function toggleGroup(group: TechniqueGroupRow) {
+  if (!supabase) return
+  await supabase.from('technique_groups').update({ is_active: !group.is_active }).eq('id', group.id)
+  group.is_active = !group.is_active
+}
+
+async function deleteGroup(id: string) {
+  if (!supabase || !confirm('¿Eliminar este grupo de técnicas? También se eliminarán sus técnicas asociadas.')) return
+  await supabase.from('technique_groups').delete().eq('id', id)
+  techniqueGroups.value = techniqueGroups.value.filter(g => g.id !== id)
+}
+
 // ── Clase Personalizada (tiers) ──────────────────────────────────────────
 const claseTiers        = ref<ClaseTier[]>([])
 const claseTiersLoading  = ref(false)
@@ -1135,6 +1272,130 @@ async function deleteTier(id: string) {
   if (!supabase || !confirm('¿Eliminar este plan?')) return
   await supabase.from('custom_class_tiers').delete().eq('id', id)
   claseTiers.value = claseTiers.value.filter(t => t.id !== id)
+}
+
+// ── Clase Personalizada — contenido de la página (encabezado + pasos) ────
+type CustomClassPageRow = {
+  id: string; eyebrow: string; title: string; title_highlight: string
+  subtitle: string; badge_text: string
+}
+type CustomClassStepRow = {
+  id: string; title: string; body: string; topics: string[] | null
+  show_whatsapp: boolean; display_order: number
+}
+
+const customClassPageRow    = ref<CustomClassPageRow | null>(null)
+const customClassContentLoading = ref(false)
+const savingClassPageForm   = ref(false)
+const classPageForm = ref({ eyebrow: '', title: '', title_highlight: '', subtitle: '', badge_text: '' })
+
+const classSteps          = ref<CustomClassStepRow[]>([])
+const showStepForm        = ref(false)
+const isCreatingStep      = ref(true)
+const savingStep          = ref(false)
+const editingStep         = ref<CustomClassStepRow | null>(null)
+const stepForm = ref({ title: '', body: '', topics_text: '', show_whatsapp: false, display_order: 0 })
+
+async function loadCustomClassContent() {
+  if (!supabase) return
+  customClassContentLoading.value = true
+  const [{ data: pageData }, { data: stepsData }] = await Promise.all([
+    supabase.from('custom_class_page').select('*').limit(1).maybeSingle(),
+    supabase.from('custom_class_steps').select('*').order('display_order'),
+  ])
+  customClassPageRow.value = pageData
+  if (pageData) {
+    classPageForm.value = {
+      eyebrow:         pageData.eyebrow,
+      title:           pageData.title,
+      title_highlight: pageData.title_highlight,
+      subtitle:        pageData.subtitle,
+      badge_text:      pageData.badge_text,
+    }
+  }
+  classSteps.value = (stepsData ?? []) as CustomClassStepRow[]
+  customClassContentLoading.value = false
+}
+
+async function saveClassPageForm() {
+  if (!supabase || !customClassPageRow.value) return
+  savingClassPageForm.value = true
+  await supabase.from('custom_class_page').update({
+    eyebrow:         classPageForm.value.eyebrow,
+    title:           classPageForm.value.title,
+    title_highlight: classPageForm.value.title_highlight,
+    subtitle:        classPageForm.value.subtitle,
+    badge_text:      classPageForm.value.badge_text,
+    updated_at:      new Date().toISOString(),
+  }).eq('id', customClassPageRow.value.id)
+  savingClassPageForm.value = false
+}
+
+function closeStepForm() {
+  showStepForm.value   = false
+  isCreatingStep.value = true
+  editingStep.value    = null
+  stepForm.value       = { title: '', body: '', topics_text: '', show_whatsapp: false, display_order: 0 }
+}
+
+function startNewStep() {
+  isCreatingStep.value = true
+  editingStep.value    = null
+  stepForm.value       = { title: '', body: '', topics_text: '', show_whatsapp: false, display_order: classSteps.value.length }
+  showStepForm.value   = true
+}
+
+function toggleNewStepForm() {
+  if (showStepForm.value && isCreatingStep.value) closeStepForm()
+  else startNewStep()
+}
+
+function startEditStep(step: CustomClassStepRow) {
+  isCreatingStep.value = false
+  editingStep.value    = step
+  stepForm.value       = {
+    title:          step.title,
+    body:           step.body,
+    topics_text:    (step.topics ?? []).join(', '),
+    show_whatsapp:  step.show_whatsapp,
+    display_order:  step.display_order,
+  }
+  showStepForm.value = true
+}
+
+async function saveStep() {
+  if (!supabase || !stepForm.value.title || !stepForm.value.body) return
+  savingStep.value = true
+
+  const topics = stepForm.value.topics_text
+    .split(',').map(t => t.trim()).filter(Boolean)
+
+  const payload = {
+    title:          stepForm.value.title,
+    body:           stepForm.value.body,
+    topics:         topics.length > 0 ? topics : null,
+    show_whatsapp:  stepForm.value.show_whatsapp,
+    display_order:  stepForm.value.display_order,
+  }
+
+  if (isCreatingStep.value) {
+    const { data } = await supabase.from('custom_class_steps').insert(payload).select().single()
+    if (data) classSteps.value.push(data as CustomClassStepRow)
+  } else if (editingStep.value) {
+    await supabase.from('custom_class_steps').update(payload).eq('id', editingStep.value.id)
+    const idx = classSteps.value.findIndex(s => s.id === editingStep.value!.id)
+    if (idx !== -1) classSteps.value[idx] = { ...classSteps.value[idx], ...payload }
+  }
+
+  classSteps.value.sort((a, b) => a.display_order - b.display_order)
+  savingStep.value = false
+  closeStepForm()
+}
+
+async function deleteStep(id: string) {
+  if (!supabase || !confirm('¿Eliminar este paso?')) return
+  await supabase.from('custom_class_steps').delete().eq('id', id)
+  classSteps.value = classSteps.value.filter(s => s.id !== id)
 }
 
 // ── Materials (Tienda) ───────────────────────────────────────────────────
@@ -1441,8 +1702,9 @@ async function switchSection(id: string) {
   if (id === 'courses')       { await loadCoursesAdmin() }
   if (id === 'groupclasses')  { await Promise.all([loadGroupClasses(), loadCourses()]) }
   if (id === 'instructors')   { await loadInstructors() }
+  if (id === 'techniques')    { await loadTechniqueGroups() }
   if (id === 'materials')     { await loadMaterials() }
-  if (id === 'clasetiers')    { await loadClaseTiers() }
+  if (id === 'clasetiers')    { await Promise.all([loadClaseTiers(), loadCustomClassContent()]) }
   if (id === 'settings')      { await Promise.all([loadSettings(), loadLegalPages()]) }
   if (id === 'newsletter')    { await loadNewsletterSubscribers() }
 }
@@ -1566,7 +1828,7 @@ onMounted(() => switchSection('dashboard'))
 
         <!-- Contenido -->
         <div class="text-[10px] font-bold uppercase tracking-[2px] text-gray-300 px-3 pt-4 pb-1.5">Contenido</div>
-        <button v-for="item in nav.filter(n => ['courses','groupclasses','instructors','materials','clasetiers','settings','newsletter'].includes(n.id))" :key="item.id"
+        <button v-for="item in nav.filter(n => ['courses','groupclasses','instructors','techniques','materials','clasetiers','settings','newsletter'].includes(n.id))" :key="item.id"
                 class="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm transition-all duration-150 text-left w-full group"
                 :class="activeSection === item.id ? 'bg-gradient-to-r from-emerald-50 to-transparent text-gray-900 font-medium' : 'text-gray-500 hover:bg-gray-50 hover:text-gray-800'"
                 @click="() => { switchSection(item.id); closeDrawer() }">
@@ -1646,7 +1908,7 @@ onMounted(() => switchSection('dashboard'))
         <div class="text-[10px] font-bold uppercase tracking-[2px] text-gray-300 px-3 pt-4 pb-1.5">
           Contenido
         </div>
-        <button v-for="item in nav.filter(n => ['courses','groupclasses','instructors','materials','clasetiers','settings','newsletter'].includes(n.id))"
+        <button v-for="item in nav.filter(n => ['courses','groupclasses','instructors','techniques','materials','clasetiers','settings','newsletter'].includes(n.id))"
                 :key="item.id"
                 class="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm transition-all duration-150 text-left w-full group"
                 :class="activeSection === item.id
@@ -2763,13 +3025,313 @@ onMounted(() => switchSection('dashboard'))
             </div>
           </template>
 
+          <!-- ── TÉCNICAS Y ENFOQUES ─────────────────────────────────── -->
+          <template v-if="activeSection === 'techniques'">
+            <div>
+              <h2 class="font-display text-xl font-light text-gray-900">
+                <strong class="font-semibold">Técnicas y enfoques</strong>
+              </h2>
+              <p class="text-xs text-gray-400 mt-0.5">Grupos y técnicas mostrados en la sección "Técnicas y enfoques" del home.</p>
+            </div>
+
+            <!-- Crear / editar -->
+            <div class="card overflow-hidden">
+              <div class="flex items-center justify-between px-6 py-4 border-b border-gray-50">
+                <div class="flex items-center gap-2 text-sm font-semibold text-gray-900">
+                  <IconWaveSine :size="16" class="text-brand-mint" />
+                  Grupos ({{ techniqueGroups.length }})
+                </div>
+                <button @click="toggleNewGroupForm" class="btn-primary text-xs py-1.5 px-3">
+                  <IconPlus :size="14" /> Nuevo grupo
+                </button>
+              </div>
+
+              <!-- Formulario crear/editar -->
+              <div v-if="showGroupForm" class="px-6 py-5 border-b border-gray-50 bg-gray-50/40">
+                <h3 class="text-sm font-semibold text-gray-900 mb-4">
+                  {{ isCreatingGroup ? 'Nuevo grupo' : 'Editar grupo' }}
+                </h3>
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <label class="flex flex-col gap-1.5">
+                    <span class="text-xs font-medium text-gray-600">Nombre *</span>
+                    <input v-model="groupForm.name" type="text" placeholder="Ej: Base y respiración"
+                           class="border border-gray-200 rounded-xl px-3 py-2.5 text-sm outline-none focus:border-brand-mint" />
+                  </label>
+
+                  <label class="flex flex-col gap-1.5">
+                    <span class="text-xs font-medium text-gray-600">Orden de aparición</span>
+                    <input v-model.number="groupForm.display_order" type="number" min="0"
+                           class="border border-gray-200 rounded-xl px-3 py-2.5 text-sm outline-none focus:border-brand-mint" />
+                  </label>
+
+                  <label class="flex flex-col gap-1.5 md:col-span-2">
+                    <span class="text-xs font-medium text-gray-600">Descripción</span>
+                    <textarea v-model="groupForm.description" rows="2" maxlength="200"
+                              placeholder="Ej: El punto de partida: controlar el aire y relajar el cuerpo..."
+                              class="border border-gray-200 rounded-xl px-3 py-2.5 text-sm outline-none focus:border-brand-mint resize-none"></textarea>
+                  </label>
+                </div>
+
+                <!-- Técnicas del grupo -->
+                <div class="mt-5">
+                  <div class="flex items-center justify-between mb-2">
+                    <span class="text-xs font-medium text-gray-600">Técnicas de este grupo</span>
+                    <button @click="addGroupItemSlot" class="btn-ghost text-xs py-1 px-2">
+                      <IconPlus :size="13" /> Agregar técnica
+                    </button>
+                  </div>
+                  <div class="flex flex-col gap-2">
+                    <div v-for="(item, idx) in groupItemSlots" :key="idx"
+                         class="flex items-center gap-2 bg-white border border-gray-200 rounded-xl p-2">
+                      <BaseSelect v-model="item.icon_name" :options="TECHNIQUE_ICON_OPTIONS" class="w-40 flex-shrink-0" />
+                      <component :is="techniqueIcon(item.icon_name)" :size="16" class="text-brand-teal flex-shrink-0" />
+                      <input v-model="item.title" type="text" placeholder="Ej: Respiración diafragmática"
+                             class="flex-1 min-w-0 border border-gray-200 rounded-lg px-3 py-2 text-sm outline-none focus:border-brand-mint" />
+                      <button @click="removeGroupItemSlot(idx)"
+                              class="p-1.5 rounded-lg hover:bg-red-50 hover:text-red-500 transition-colors text-gray-300 flex-shrink-0">
+                        <IconTrash :size="15" />
+                      </button>
+                    </div>
+                    <p v-if="groupItemSlots.length === 0" class="text-xs text-gray-400 py-2">
+                      Sin técnicas todavía. Agrega al menos una.
+                    </p>
+                  </div>
+                </div>
+
+                <div class="flex gap-2 mt-5">
+                  <button @click="saveGroup" :disabled="savingGroup || !groupForm.name" class="btn-primary text-sm disabled:opacity-60">
+                    <IconLoader2 v-if="savingGroup" :size="15" class="animate-spin" />
+                    <IconCheck v-else :size="15" />
+                    {{ savingGroup ? 'Guardando...' : (isCreatingGroup ? 'Guardar grupo' : 'Guardar cambios') }}
+                  </button>
+                  <button @click="closeGroupForm" class="btn-ghost text-sm">Cancelar</button>
+                </div>
+              </div>
+
+              <!-- Lista -->
+              <div v-if="techniqueGroupsLoading" class="p-8 text-center text-sm text-gray-400">Cargando...</div>
+              <div v-else-if="techniqueGroups.length === 0 && !showGroupForm"
+                   class="p-12 text-center text-sm text-gray-400">
+                <IconWaveSine :size="32" class="mx-auto mb-3 opacity-20" />
+                Sin grupos todavía. Crea el primero.
+              </div>
+              <div v-else class="divide-y divide-gray-50">
+                <div v-for="group in techniqueGroups" :key="group.id" class="px-6 py-4">
+                  <div class="flex items-center gap-4">
+                    <!-- Info -->
+                    <div class="flex-1 min-w-0">
+                      <div class="flex items-center gap-2 flex-wrap">
+                        <span class="text-sm font-semibold text-gray-900 truncate">{{ group.name }}</span>
+                        <span class="text-[10px] bg-emerald-50 text-brand-teal border border-brand-mint/30
+                                     rounded-full px-2 py-0.5 font-medium flex-shrink-0">
+                          {{ group.items.length }} técnica{{ group.items.length === 1 ? '' : 's' }}
+                        </span>
+                      </div>
+                      <p v-if="group.description" class="text-xs text-gray-400 mt-0.5 line-clamp-1">{{ group.description }}</p>
+                    </div>
+
+                    <!-- Order badge -->
+                    <div class="flex items-center gap-1 text-xs text-gray-300 flex-shrink-0">
+                      <IconGripVertical :size="14" />
+                      {{ group.display_order }}
+                    </div>
+
+                    <!-- Actions -->
+                    <div class="flex items-center gap-1 flex-shrink-0">
+                      <button @click="toggleGroup(group)"
+                              :title="group.is_active ? 'Desactivar' : 'Activar'"
+                              :class="group.is_active
+                                ? 'text-brand-teal hover:text-red-400'
+                                : 'text-gray-300 hover:text-brand-teal'"
+                              class="transition-colors">
+                        <component :is="group.is_active ? IconToggleRight : IconToggleLeft" :size="26" />
+                      </button>
+                      <button @click="startEditGroup(group)"
+                              class="p-1.5 rounded-lg hover:bg-emerald-50 hover:text-brand-teal transition-colors text-gray-400">
+                        <IconEdit :size="15" />
+                      </button>
+                      <button @click="deleteGroup(group.id)"
+                              class="p-1.5 rounded-lg hover:bg-red-50 hover:text-red-500 transition-colors text-gray-300">
+                        <IconTrash :size="15" />
+                      </button>
+                    </div>
+                  </div>
+
+                  <!-- Chips de técnicas -->
+                  <div v-if="group.items.length > 0" class="flex flex-wrap gap-1.5 mt-3">
+                    <span v-for="item in group.items" :key="item.id"
+                          class="flex items-center gap-1 text-[11px] bg-gray-50 border border-gray-100
+                                 rounded-full px-2.5 py-1 text-gray-500">
+                      <component :is="techniqueIcon(item.icon_name)" :size="12" class="text-brand-teal" />
+                      {{ item.title }}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </template>
+
           <!-- ── CLASE PERSONALIZADA (TIERS) ──────────────────────────── -->
           <template v-if="activeSection === 'clasetiers'">
             <div>
               <h2 class="font-display text-xl font-light text-gray-900">
                 <strong class="font-semibold">Clase Personalizada</strong>
               </h2>
-              <p class="text-xs text-gray-400 mt-0.5">Planes que se muestran en /cursos como puntos de partida.</p>
+              <p class="text-xs text-gray-400 mt-0.5">Contenido de la sección "Clase personalizada" en /cursos: encabezado, pasos y planes.</p>
+            </div>
+
+            <!-- Encabezado de la sección -->
+            <div class="card overflow-hidden">
+              <div class="flex items-center gap-2 px-6 py-4 border-b border-gray-50 text-sm font-semibold text-gray-900">
+                <IconMessageCircle :size="16" class="text-brand-mint" />
+                Encabezado
+              </div>
+              <div v-if="customClassContentLoading" class="p-8 text-center text-sm text-gray-400">Cargando...</div>
+              <div v-else class="px-6 py-5">
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <label class="flex flex-col gap-1.5">
+                    <span class="text-xs font-medium text-gray-600">Texto pequeño (eyebrow)</span>
+                    <input v-model="classPageForm.eyebrow" type="text"
+                           class="border border-gray-200 rounded-xl px-3 py-2.5 text-sm outline-none focus:border-brand-mint" />
+                  </label>
+
+                  <label class="flex flex-col gap-1.5">
+                    <span class="text-xs font-medium text-gray-600">Palabra destacada</span>
+                    <input v-model="classPageForm.title_highlight" type="text" placeholder="Ej: Hablemos"
+                           class="border border-gray-200 rounded-xl px-3 py-2.5 text-sm outline-none focus:border-brand-mint" />
+                  </label>
+
+                  <label class="flex flex-col gap-1.5 md:col-span-2">
+                    <span class="text-xs font-medium text-gray-600">Título</span>
+                    <input v-model="classPageForm.title" type="text"
+                           class="border border-gray-200 rounded-xl px-3 py-2.5 text-sm outline-none focus:border-brand-mint" />
+                  </label>
+
+                  <label class="flex flex-col gap-1.5 md:col-span-2">
+                    <span class="text-xs font-medium text-gray-600">Subtítulo</span>
+                    <textarea v-model="classPageForm.subtitle" rows="2"
+                              class="border border-gray-200 rounded-xl px-3 py-2.5 text-sm outline-none focus:border-brand-mint resize-none"></textarea>
+                  </label>
+
+                  <label class="flex flex-col gap-1.5 md:col-span-2">
+                    <span class="text-xs font-medium text-gray-600">Texto del sello ("Aquí no hay clases sueltas")</span>
+                    <input v-model="classPageForm.badge_text" type="text"
+                           class="border border-gray-200 rounded-xl px-3 py-2.5 text-sm outline-none focus:border-brand-mint" />
+                  </label>
+                </div>
+
+                <div class="flex gap-2 mt-5">
+                  <button @click="saveClassPageForm" :disabled="savingClassPageForm" class="btn-primary text-sm disabled:opacity-60">
+                    <IconLoader2 v-if="savingClassPageForm" :size="15" class="animate-spin" />
+                    <IconCheck v-else :size="15" />
+                    {{ savingClassPageForm ? 'Guardando...' : 'Guardar cambios' }}
+                  </button>
+                </div>
+
+                <p class="text-xs text-gray-400 mt-4">
+                  La instructora y su biografía se editan desde <button @click="switchSection('instructors')" class="text-brand-teal hover:underline">Instructoras</button>
+                  — la sección muestra a la primera instructora activa.
+                </p>
+              </div>
+            </div>
+
+            <!-- Pasos -->
+            <div class="card overflow-hidden">
+              <div class="flex items-center justify-between px-6 py-4 border-b border-gray-50">
+                <div class="flex items-center gap-2 text-sm font-semibold text-gray-900">
+                  <IconClipboard :size="16" class="text-brand-mint" />
+                  Pasos ({{ classSteps.length }})
+                </div>
+                <button @click="toggleNewStepForm" class="btn-primary text-xs py-1.5 px-3">
+                  <IconPlus :size="14" /> Nuevo paso
+                </button>
+              </div>
+
+              <!-- Formulario crear/editar -->
+              <div v-if="showStepForm" class="px-6 py-5 border-b border-gray-50 bg-gray-50/40">
+                <h3 class="text-sm font-semibold text-gray-900 mb-4">
+                  {{ isCreatingStep ? 'Nuevo paso' : 'Editar paso' }}
+                </h3>
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <label class="flex flex-col gap-1.5">
+                    <span class="text-xs font-medium text-gray-600">Título *</span>
+                    <input v-model="stepForm.title" type="text" placeholder="Ej: Cuéntame tu caso"
+                           class="border border-gray-200 rounded-xl px-3 py-2.5 text-sm outline-none focus:border-brand-mint" />
+                  </label>
+
+                  <label class="flex flex-col gap-1.5">
+                    <span class="text-xs font-medium text-gray-600">Orden de aparición</span>
+                    <input v-model.number="stepForm.display_order" type="number" min="0"
+                           class="border border-gray-200 rounded-xl px-3 py-2.5 text-sm outline-none focus:border-brand-mint" />
+                  </label>
+
+                  <label class="flex flex-col gap-1.5 md:col-span-2">
+                    <span class="text-xs font-medium text-gray-600">Descripción *</span>
+                    <textarea v-model="stepForm.body" rows="2"
+                              class="border border-gray-200 rounded-xl px-3 py-2.5 text-sm outline-none focus:border-brand-mint resize-none"></textarea>
+                  </label>
+
+                  <label class="flex flex-col gap-1.5 md:col-span-2">
+                    <span class="text-xs font-medium text-gray-600">Chips (separados por coma, opcional)</span>
+                    <input v-model="stepForm.topics_text" type="text"
+                           placeholder="Ej: Valoración inicial, Construcción vocal, Ajuste de rango"
+                           class="border border-gray-200 rounded-xl px-3 py-2.5 text-sm outline-none focus:border-brand-mint" />
+                  </label>
+
+                  <label class="flex items-center gap-2 md:col-span-2">
+                    <input v-model="stepForm.show_whatsapp" type="checkbox" class="rounded border-gray-300" />
+                    <span class="text-xs font-medium text-gray-600">Mostrar botón de WhatsApp en este paso</span>
+                  </label>
+                </div>
+
+                <div class="flex gap-2 mt-5">
+                  <button @click="saveStep" :disabled="savingStep || !stepForm.title || !stepForm.body" class="btn-primary text-sm disabled:opacity-60">
+                    <IconLoader2 v-if="savingStep" :size="15" class="animate-spin" />
+                    <IconCheck v-else :size="15" />
+                    {{ savingStep ? 'Guardando...' : (isCreatingStep ? 'Guardar paso' : 'Guardar cambios') }}
+                  </button>
+                  <button @click="closeStepForm" class="btn-ghost text-sm">Cancelar</button>
+                </div>
+              </div>
+
+              <!-- Lista -->
+              <div v-if="customClassContentLoading" class="p-8 text-center text-sm text-gray-400">Cargando...</div>
+              <div v-else-if="classSteps.length === 0 && !showStepForm" class="p-12 text-center text-sm text-gray-400">
+                <IconClipboard :size="32" class="mx-auto mb-3 opacity-20" />
+                Sin pasos todavía. Crea el primero.
+              </div>
+              <div v-else class="divide-y divide-gray-50">
+                <div v-for="(step, i) in classSteps" :key="step.id" class="flex items-start gap-4 px-6 py-4">
+                  <span class="text-xs font-mono text-brand-teal flex-shrink-0 mt-0.5">{{ String(i + 1).padStart(2, '0') }}</span>
+                  <div class="flex-1 min-w-0">
+                    <div class="flex items-center gap-2 flex-wrap">
+                      <span class="text-sm font-semibold text-gray-900">{{ step.title }}</span>
+                      <span v-if="step.show_whatsapp"
+                            class="text-[10px] bg-emerald-50 text-brand-teal border border-brand-mint/30
+                                   rounded-full px-2 py-0.5 font-medium flex-shrink-0">
+                        WhatsApp
+                      </span>
+                    </div>
+                    <p class="text-xs text-gray-400 mt-0.5 line-clamp-2">{{ step.body }}</p>
+                    <div v-if="step.topics && step.topics.length > 0" class="flex flex-wrap gap-1.5 mt-2">
+                      <span v-for="topic in step.topics" :key="topic"
+                            class="text-[11px] bg-gray-50 border border-gray-100 rounded-full px-2.5 py-1 text-gray-500">
+                        {{ topic }}
+                      </span>
+                    </div>
+                  </div>
+                  <div class="flex items-center gap-1 flex-shrink-0">
+                    <button @click="startEditStep(step)"
+                            class="p-1.5 rounded-lg hover:bg-emerald-50 hover:text-brand-teal transition-colors text-gray-400">
+                      <IconEdit :size="15" />
+                    </button>
+                    <button @click="deleteStep(step.id)"
+                            class="p-1.5 rounded-lg hover:bg-red-50 hover:text-red-500 transition-colors text-gray-300">
+                      <IconTrash :size="15" />
+                    </button>
+                  </div>
+                </div>
+              </div>
             </div>
 
             <!-- Crear / editar -->

@@ -12,7 +12,7 @@ import { useMaterialPurchasesStore } from '@/stores/materialPurchases'
 import { useCoursesStore } from '@/stores/courses'
 import { useMaterialsStore } from '@/stores/materials'
 import { useInstructorsStore } from '@/stores/instructors'
-import { homeContent } from '@/content/home'
+import { useTechniquesStore } from '@/stores/techniques'
 import AppLogo from '@/components/ui/AppLogo.vue'
 
 const auth      = useAuthStore()
@@ -21,6 +21,7 @@ const purchases = useMaterialPurchasesStore()
 const coursesStore     = useCoursesStore()
 const materialsStore   = useMaterialsStore()
 const instructorsStore = useInstructorsStore()
+const techniquesStore  = useTechniquesStore()
 const router = useRouter()
 const route  = useRoute()
 
@@ -37,6 +38,7 @@ function openMegaMenu(id: string) {
   if (id === 'cursos' && coursesStore.courses.length === 0) coursesStore.fetchCourses()
   if (id === 'tienda' && materialsStore.materials.length === 0) materialsStore.fetchMaterials()
   if (id === 'instructoras' && instructorsStore.instructors.length === 0) instructorsStore.fetchInstructors()
+  if (id === 'tecnicas' && techniquesStore.groups.length === 0) techniquesStore.fetchGroups()
 }
 function scheduleCloseMegaMenu() {
   closeTimer = setTimeout(() => { activeMenu.value = null }, 150)
@@ -244,12 +246,12 @@ const sectionClass = computed(() => (id: string) =>
                 </button>
               </div>
               <div class="grid grid-cols-3 gap-3">
-                <button v-for="(group, gi) in homeContent.techniques.groups" :key="group.name"
+                <button v-for="(group, gi) in techniquesStore.groups" :key="group.id"
                   @click="goToSection('tecnicas')"
                   class="p-4 rounded-xl bg-gray-50 hover:bg-emerald-50 transition-colors text-left">
                   <span class="text-xs font-mono text-brand-teal">{{ String(gi + 1).padStart(2, '0') }}</span>
                   <div class="text-sm font-medium text-gray-900 mt-1">{{ group.name }}</div>
-                  <div class="text-xs text-gray-400 mt-1 leading-relaxed">{{ group.desc }}</div>
+                  <div class="text-xs text-gray-400 mt-1 leading-relaxed">{{ group.description }}</div>
                 </button>
               </div>
             </div>

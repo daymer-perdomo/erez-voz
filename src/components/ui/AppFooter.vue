@@ -139,8 +139,8 @@ async function subscribe() {
       <span class="hidden sm:inline text-gray-200">·</span>
       <span>
         Desarrollado por
-        <a href="https://centratechnologiesdc.com/" target="_blank" rel="noopener"
-           class="text-gray-400 hover:text-brand-teal transition-colors">Centra Technologies DC</a>
+        <a href="https://sol3.lat/" target="_blank" rel="noopener"
+           style="color: #f4aa41">https://sol3.lat/</a>
       </span>
     </div>
   </footer>
